@@ -1,0 +1,6 @@
+{
+  "start": "2007-01",
+  "end": "2026-11",
+  "source": "FRED monthly and daily, Eastmoney bonds via AKShare, Sina CSI500 price index via AKShare",
+  "note": "No interpolation. Latest vintage and legacy splice are not full point-in-time archives. Historical extension is retrospective, not new forward sample."
+}
