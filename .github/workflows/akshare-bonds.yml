@@ -8,25 +8,28 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: akshare-bonds-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-
       - name: Install
         run: pip install akshare pandas
-
-      - name: Download and check
+      - name: Download and validate daily and month-end data
         run: |
           python - <<'PY'
           import akshare as ak
           import pandas as pd
           import json
+          import time
           from pathlib import Path
 
           fields = {
@@ -37,100 +40,108 @@ jobs:
               '美国国债收益率5年': 'US_5Y_pct',
               '美国国债收益率10年': 'US_10Y_pct',
           }
-
-          raw = ak.bond_zh_us_rate(start_date='20160101')
-
-          if not set(fields).union({'日期'}).issubset(raw.columns):
-              raise RuntimeError(f'接口字段变化：{list(raw.columns)}')
-
-          df = raw[['日期', *fields]].copy()
-          df['日期'] = pd.to_datetime(df['日期'], errors='coerce')
-          df = df.dropna(subset=['日期']).sort_values('日期')
-          df = df.drop_duplicates('日期', keep='last')
-
-          for col in fields:
-              df[col] = pd.to_numeric(df[col], errors='coerce')
-
-          if len(df) < 100 or df[list(fields)].notna().sum().sum() < 100:
-              raise RuntimeError('获取的数据太少，拒绝覆盖旧文件')
-
-          last_month = pd.Timestamp.now(
-              tz='Asia/Shanghai'
-          ).to_period('M') - 1
-
-          df = df[
-              df['日期'].dt.to_period('M') <= last_month
-          ].copy()
-
-          df['month'] = df['日期'].dt.to_period('M').astype(str)
-
-          monthly = pd.DataFrame({
-              'month': pd.period_range(
-                  '2016-01', last_month, freq='M'
-              ).astype(str)
-          })
-
-          for old, new in fields.items():
-              sub = df.dropna(subset=[old])
-              sub = sub.groupby('month').tail(1)
-              sub = sub[['month', '日期', old]]
-              sub = sub.rename(columns={
-                  '日期': new + '_date',
-                  old: new
-              })
-
-              monthly = monthly.merge(
-                  sub, on='month', how='left',
-                  validate='one_to_one'
-              )
-
-              monthly[new + '_date'] = (
-                  monthly[new + '_date'].dt.strftime('%Y-%m-%d')
-              )
-
+          cols = list(fields.values())
+          today = pd.Timestamp.now(tz='Asia/Shanghai').tz_localize(None).normalize()
+          last_month = today.to_period('M') - 1
           out = Path('data')
           out.mkdir(exist_ok=True)
+          daily_path = out / 'china_us_yields_daily.csv'
+          print('AKShare version:', getattr(ak, '__version__', 'unknown'))
+          names = ['bond_zh_us_yield_em', 'bond_zh_us_rate']
+          name = next((n for n in names if callable(getattr(ak, n, None))), None)
+          if name is None:
+              raise RuntimeError('AKShare 中美国债接口不存在: ' + str(names))
+          print('Using interface:', name)
+          fetch = getattr(ak, name)
+          raw = None
+          for attempt in range(3):
+              try:
+                  raw = fetch(start_date='20160101')
+                  if raw is None or raw.empty:
+                      raise RuntimeError('接口返回空表')
+                  break
+              except Exception as e:
+                  print(f'Attempt {attempt+1}: {type(e).__name__}: {e}')
+                  if attempt == 2:
+                      raise
+                  time.sleep(5 * (attempt + 1))
+          if not set(fields).union({'日期'}).issubset(raw.columns):
+              raise RuntimeError(f'接口字段变化：{list(raw.columns)}')
+          new = raw[['日期', *fields]].rename(columns=fields).copy()
 
-          daily = df[['日期', *fields]].rename(columns=fields)
+          def clean(df):
+              df = df[['日期', *cols]].copy()
+              df['日期'] = pd.to_datetime(df['日期'], errors='coerce').dt.normalize()
+              for c in cols:
+                  df[c] = pd.to_numeric(df[c], errors='coerce')
+              df = df.dropna(subset=['日期']).dropna(subset=cols, how='all')
+              df = df[df['日期'].between(pd.Timestamp('2016-01-01'), today)]
+              return df.sort_values('日期').drop_duplicates('日期', keep='last').reset_index(drop=True)
 
-          daily.to_csv(
-              out / 'china_us_yields_daily.csv',
-              index=False,
-              encoding='utf-8-sig'
-          )
-
-          monthly.to_csv(
-              out / 'china_us_yields_monthend.csv',
-              index=False,
-              encoding='utf-8-sig'
-          )
-
-          quality = {
-              col: {
-                  'valid_months': int(monthly[col].notna().sum()),
-                  'missing_months': monthly.loc[
-                      monthly[col].isna(), 'month'
-                  ].tolist()
+          new = clean(new)
+          if len(new) < 100 or any(new[c].notna().sum() < 100 for c in cols):
+              raise RuntimeError('接口返回有效历史数据过少；拒绝覆盖旧文件')
+          fresh = {c: new.loc[new[c].notna(), '日期'].max() for c in cols}
+          print('Source latest observations:', {c: str(d.date()) for c,d in fresh.items()})
+          if any(pd.isna(d) or (today-d).days > 14 for d in fresh.values()):
+              raise RuntimeError('源数据仍过期，拒绝将陈旧数据标记为更新成功')
+          month_end = last_month.end_time.normalize()
+          for c in cols:
+              last = new.loc[(new['日期'].dt.to_period('M') == last_month) & new[c].notna(), '日期'].max()
+              if pd.isna(last) or (month_end-last).days > 7:
+                  raise RuntimeError(f'上一完整月缺少月末附近数据: {last_month} {c} {last}')
+          # Preserve already archived observations and append only previously unseen dates.
+          # This prevents revisions in the upstream data from silently changing old backtests.
+          if daily_path.exists():
+              old = clean(pd.read_csv(daily_path, encoding='utf-8-sig'))
+              old_latest = old['日期'].max()
+              if new['日期'].max() < old_latest:
+                  raise RuntimeError('源数据日期早于仓库数据，拒绝覆盖')
+              matched = old.merge(new, on='日期', suffixes=('_old','_new'))
+              for c in cols:
+                  left, right = matched[c+'_old'], matched[c+'_new']
+                  changed = (left.notna() & right.notna() & ((left-right).abs()>1e-8)).sum()
+                  if changed:
+                      print(f'WARNING {c}: {changed} overlapping values differ; archived values preserved')
+              daily = pd.concat([old, new.loc[~new['日期'].isin(old['日期'])]], ignore_index=True)
+          else:
+              daily = new
+          daily = clean(daily)
+          # Only monthly output excludes the unfinished current month.
+          closed = daily.loc[daily['日期'].dt.to_period('M') <= last_month].copy()
+          closed['month'] = closed['日期'].dt.to_period('M').astype(str)
+          monthly = pd.DataFrame({'month': pd.period_range('2016-01', last_month, freq='M').astype(str)})
+          quality = {}
+          for c in cols:
+              sub = closed.dropna(subset=[c]).groupby('month').tail(1)[['month','日期',c]]
+              sub = sub.rename(columns={'日期':c+'_date'})
+              sub[c+'_date'] = sub[c+'_date'].dt.strftime('%Y-%m-%d')
+              monthly = monthly.merge(sub,on='month',how='left',validate='one_to_one')
+              quality[c] = {
+                  'valid_months': int(monthly[c].notna().sum()),
+                  'missing_months': monthly.loc[monthly[c].isna(),'month'].tolist(),
               }
-              for col in fields.values()
-          }
-
-          (out / 'data_quality.json').write_text(
-              json.dumps(quality, ensure_ascii=False, indent=2),
-              encoding='utf-8'
-          )
-
-          print('数据采集完成:', len(daily), '条日度记录')
-          print('月度数据:', len(monthly), '个月')
-          print(json.dumps(quality, ensure_ascii=False))
+          # Keep the original six-column quality JSON schema for downstream consumers.
+          daily.to_csv(daily_path,index=False,encoding='utf-8-sig')
+          monthly.to_csv(out/'china_us_yields_monthend.csv',index=False,encoding='utf-8-sig')
+          (out/'data_quality.json').write_text(json.dumps(quality,ensure_ascii=False,indent=2),encoding='utf-8')
+          print('日度记录:',len(daily),'最新日期:',daily['日期'].max().date())
+          print('月末记录:',len(monthly),'最新完整月份:',last_month)
+          recent = daily[daily['日期'] >= (today.to_period('M')-1).start_time].copy()
+          recent['week_end'] = recent['日期'].dt.to_period('W-FRI').dt.end_time.dt.normalize()
+          print('最近两个月各周有效观测数:')
+          print(recent.groupby('week_end')[cols].count().to_string())
+          print(json.dumps(quality,ensure_ascii=False))
           PY
-
       - name: Save data to GitHub
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/
+          git add data/china_us_yields_daily.csv data/china_us_yields_monthend.csv data/data_quality.json
           if ! git diff --cached --quiet; then
-            git commit -m 'Update bond yields'
+            git commit -m 'Update bond yields daily and completed months'
+            git pull --rebase origin "${GITHUB_REF_NAME}"
             git push
+          else
+            echo 'No new data changes.'
           fi
