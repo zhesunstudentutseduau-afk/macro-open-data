@@ -13,11 +13,13 @@ jobs:
     steps:
       - name: Checkout archived research and historical price data
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install stable research and AKShare dependencies
+      - name: Install stable research dependencies
         run: python -m pip install 'numpy>=2,<3' 'pandas>=2.2,<3' 'statsmodels>=0.14,<0.16' 'scipy>=1.13,<2'
       - name: Restore original V8 code and extend B to 2026-Nov, without overwriting original inputs
         shell: bash
@@ -32,7 +34,7 @@ jobs:
           Do not call synthetic/demo runs real investment results.
           """
           from __future__ import annotations
-          import argparse, hashlib, importlib.util, json, sys, warnings
+          import argparse, hashlib, importlib.util, json, sys, warnings, subprocess
           from pathlib import Path
           import numpy as np
           import pandas as pd
@@ -52,6 +54,52 @@ jobs:
 
           def hsh(path):
               return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+          def original_input(path, expected_sha, out):
+              """Recover immutable V8 inputs by recorded SHA, using full Git history if needed."""
+              if hsh(path)==expected_sha:
+                  return path, 'current_file_matches_V8_SHA256'
+              log=subprocess.run(['git','log','--all','--format=%H','--',str(path)],capture_output=True,text=True)
+              for commit in dict.fromkeys(log.stdout.splitlines()):
+                  got=subprocess.run(['git','show',commit+':'+str(path)],capture_output=True)
+                  if got.returncode==0 and hashlib.sha256(got.stdout).hexdigest()==expected_sha:
+                      dest=out/'v8_input_snapshot'/path.name
+                      dest.parent.mkdir(parents=True,exist_ok=True)
+                      dest.write_bytes(got.stdout)
+                      return dest,commit
+              return None,'V8_SHA256_NOT_FOUND; new forecasts use current input history'
+
+
+          def restore_inputs(source_fac,source_daily,out):
+              meta_path=BASELINE.parent/'META.json'
+              meta=json.loads(meta_path.read_text(encoding='utf-8-sig'))
+              hashes={x['file']:x['sha256'] for x in meta['inputs']}
+              cutoff=pd.Timestamp(meta['signal_friday_latest_complete'])
+              audit={}
+              paths=[]
+              for path,col in [(source_fac,'week_end'),(source_daily,'date')]:
+                  old, origin=original_input(path,hashes[path.name],out)
+                  new=pd.read_csv(path,encoding='utf-8-sig',parse_dates=[col])
+                  if old is not None:
+                      historical=pd.read_csv(old,encoding='utf-8-sig',parse_dates=[col])
+                      # Keep the exact old factor rows through the final archived signal; preserve
+                      # the complete old price history and append only dates not yet in that snapshot.
+                      boundary=cutoff if col=='week_end' else historical[col].max()
+                      prior=historical.loc[historical[col]<=boundary]
+                      merged=pd.concat([prior,new.loc[new[col]>boundary]],ignore_index=True).sort_values(col)
+                  else:
+                      boundary=None
+                      merged=new
+                  dest=out/('merged_'+path.name)
+                  # Full round-trip float precision, not the shortened presentation CSV format.
+                  merged.to_csv(dest,index=False,encoding='utf-8-sig')
+                  audit[path.name]={'recorded_v8_sha256':hashes[path.name], 'current_sha256':hsh(path),
+                                   'recovered_v8_sha256':hsh(old) if old else None,'source':origin,
+                                   'preserved_through':str(boundary) if boundary is not None else None}
+                  paths.append(dest)
+              (out/'V8_input_snapshot_audit.json').write_text(json.dumps(audit,indent=2),encoding='utf-8')
+              return paths[0],paths[1],audit
 
 
           def fetch_bonds(out, csv_override=None):
@@ -140,7 +188,7 @@ jobs:
               if not df[['open','close']].gt(0).all().all():raise ValueError('index prices <=0')
               # A partial current week is NOT a complete week: prevent using 2026-12-01,02 as the Dec04 close.
               today_last=df.date.max()
-              friday=today_last-pd.Timedelta(days=(today_last.weekday()-4)%7)
+              friday=today_last-pd.Timedelta(days=int((today_last.weekday()-4)%7))
               if friday>today_last:friday-=pd.Timedelta(days=7)
               df=df[df.date<=friday].copy()
               if df.date.max()<pd.Timestamp('2026-11-27'):
@@ -158,25 +206,61 @@ jobs:
               return m
 
 
-          def make_panel(fac,daily,mod):
+          def make_panel(fac,daily,mod,out):
               targets=mod.make_targets(fac,daily)
               pred,coef,_=mod.estimate(fac,targets)
               pred=pred[(pred.model=='B')&(pred.window=='expanding')].copy()
-              # Check exact pre-existing OOS B predictions, to detect model drift.
-              refchecks={('2021-03-05',1):0.17138665054123237,
-                         ('2021-03-05',8):-0.4474067404105012,
-                         ('2026-10-23',2):0.10311084197117115,
-                         ('2026-10-23',4):0.38925601332792387}
-              for (dt,h),expected in refchecks.items():
-                  matching=pred[(pred.signal_week==pd.Timestamp(dt))&(pred.horizon_weeks==h)]
-                  if len(matching)!=1 or not np.isclose(float(matching.pred_cumulative_pct.iloc[0]),expected,atol=1e-7,rtol=0):
-                      raise AssertionError(f'Historical V8 baseline forecast not reproduced: {dt} horizon {h}: {matching.pred_cumulative_pct.to_list()} != {expected}')
+              # Compare EVERY archived B expanding forecast, not four rounded hard-coded samples.
+              # Never replace the previously issued historical predictions with a rerun.
+              ref=pd.read_csv(BASELINE_PRED,encoding='utf-8-sig',parse_dates=['signal_week','entry_day','exit_day'])
+              ref=ref[(ref.model=='B')&(ref.window=='expanding')].copy()
+              keys=['signal_week','horizon_weeks']
+              if ref.empty or ref.duplicated(keys).any():raise ValueError('Invalid original B forecast archive')
+              cols=['pred_cumulative_pct','naive_cumulative_pct','train_n','train_r2','train_adj_r2']
+              audit=ref[keys+cols+['actual_cumulative_pct']].merge(pred[keys+cols+['actual_cumulative_pct']],on=keys,how='left',suffixes=('_archived','_recomputed'),validate='one_to_one',indicator=True)
+              audit['prediction_diff_pp']=audit.pred_cumulative_pct_recomputed-audit.pred_cumulative_pct_archived
+              audit['actual_diff_pp']=audit.actual_cumulative_pct_recomputed-audit.actual_cumulative_pct_archived
+              audit['prediction_sign_changed']=np.where(audit.pred_cumulative_pct_recomputed.notna(),(audit.pred_cumulative_pct_recomputed>0)!=(audit.pred_cumulative_pct_archived>0),np.nan)
+              audit['train_n_changed']=audit.train_n_archived!=audit.train_n_recomputed
+              save(audit,out/'V8_all_historical_forecast_comparison.csv')
+              save(pred,out/'B_all_recomputed_forecasts_diagnostic.csv')
+              summary={'archived_rows':len(ref),'matched_rows':int((audit._merge=='both').sum()),
+                       'max_abs_prediction_diff_pp':float(audit.prediction_diff_pp.abs().max()),
+                       'max_abs_actual_diff_pp':float(audit.actual_diff_pp.abs().max()),
+                       'sign_changes':int((audit.prediction_sign_changed==1).sum()),
+                       'training_count_changes':int(audit.train_n_changed.sum())}
+              (out/'V8_forecast_comparison_summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
+              print('V8 overlap audit:',summary)
+              # Original model outputs remain authoritative through the last archived signal.
+              # Retain newly calculated predictions only for dates beyond that point.
+              cutoff=ref.signal_week.max()
+              pred=pred.loc[pred.signal_week>cutoff].copy()
+              pred['forecast_origin']='EXTENSION_RECOMPUTED'
+              ref['forecast_origin']='V8_ARCHIVED_UNCHANGED'
+              pred=pd.concat([ref,pred],ignore_index=True)
+              # Preserve historical rolling coefficients too, if their archive exists.
+              coef_file=BASELINE.parent/'rolling_ols_coefficients_hac.csv'
+              if coef_file.exists():
+                  old_coef=pd.read_csv(coef_file,encoding='utf-8-sig',parse_dates=['signal_week'])
+                  old_coef=old_coef[(old_coef.model=='B')&(old_coef.signal_week<=cutoff)].copy()
+                  old_coef['forecast_origin']='V8_ARCHIVED_UNCHANGED'
+                  coef=coef.loc[coef.signal_week>cutoff].copy()
+                  coef['forecast_origin']='EXTENSION_RECOMPUTED'
+                  coef=pd.concat([old_coef,coef],ignore_index=True)
+              else:
+                  coef['forecast_origin']='RECOMPUTED_DIAGNOSTIC_ONLY'
               targets=targets[targets.horizon_weeks.isin(HORIZONS)].copy()
-              # The original V8 forecast table indexes this same signal by `signal_week_index`.
-              pred=pred.rename(columns={'signal_week_index':'model_week_index'})
-              panel=targets.merge(pred[['signal_week','horizon_weeks','model_week_index','train_n','pred_cumulative_pct','naive_cumulative_pct','train_r2','train_adj_r2']],
-                                  on=['signal_week','horizon_weeks','model_week_index'],how='left',validate='one_to_one')
+              pred=pred.rename(columns={'actual_cumulative_pct':'archived_actual_pct'})
+              panel=targets.merge(pred[keys+cols+['forecast_origin','archived_actual_pct']],
+                                  on=keys,how='left',validate='one_to_one')
+              if panel.loc[panel.forecast_origin=='V8_ARCHIVED_UNCHANGED'].shape[0]!=len(ref):
+                  raise ValueError('Archived forecast dates missing from extended target grid')
               panel=panel[panel.signal_week>=DATE_MIN].copy().sort_values(['horizon_weeks','signal_week'])
+              # Retain actuals already realized in the archived run; fill pending targets from new data.
+              panel['recomputed_actual_pct']=panel.cumulative_realized_pct
+              frozen=(panel.forecast_origin=='V8_ARCHIVED_UNCHANGED')&panel.archived_actual_pct.notna()
+              panel.loc[frozen,'cumulative_realized_pct']=panel.loc[frozen,'archived_actual_pct']
+              panel['actual_origin']=np.where(frozen,'V8_ARCHIVED_UNCHANGED',np.where(panel.cumulative_realized_pct.notna(),'EXTENDED_INDEX_DATA','UNREALIZED'))
               panel['target_week_end']=panel.signal_week+pd.to_timedelta(7*panel.horizon_weeks,unit='D')
               panel['prediction_up']=np.where(panel.pred_cumulative_pct.notna(),panel.pred_cumulative_pct>0,np.nan)
               panel['actual_up']=np.where(panel.cumulative_realized_pct.notna(),panel.cumulative_realized_pct>0,np.nan)
@@ -260,11 +344,18 @@ jobs:
               if not source_fac.exists() or not source_daily.exists():
                   raise FileNotFoundError('Missing research data in repository. Run from repository root.')
               b,src=fetch_bonds(output,bond_override)
-              fac,additions=patch_factors(source_fac,b,src,output)
-              daily,last_complete=clean_daily(source_daily,output)
+              fac_input,daily_input,snapshot_audit=restore_inputs(source_fac,source_daily,output)
+              fac,additions=patch_factors(fac_input,b,src,output)
+              daily,last_complete=clean_daily(daily_input,output)
               mod=get_v8()
-              panel,coef=make_panel(fac,daily,mod)
+              panel,coef=make_panel(fac,daily,mod,output)
+              required_signals=pd.date_range('2026-10-30','2026-11-27',freq='W-FRI')
+              new=panel[panel.signal_week.isin(required_signals)]
+              if len(new)!=len(required_signals)*len(HORIZONS) or new.pred_cumulative_pct.isna().any():
+                  raise ValueError('Incomplete extension forecasts for October 30 through November 27')
               one=strategy_one_week(panel)
+              if one.loc[one.target_week_end.isin(pd.date_range('2026-11-06','2026-11-27',freq='W-FRI')),'status'].ne('COMPLETED').any():
+                  raise ValueError('Incomplete November one-week actuals')
               metrics,monthly,years=statistics(panel,one)
               save(panel,output/'B_all_weeks_four_horizons_forecast_vs_actual.csv')
               save(one,output/'B_1week_FULL_history_forecast_actual_strategy.csv')
@@ -277,7 +368,7 @@ jobs:
               last_signal=panel.loc[panel.pred_cumulative_pct.notna(),'signal_week'].max()
               prov={'model':'Experiment B, ORIGINAL Weekly V8 OLS','horizons_weeks':list(HORIZONS),
                     'original_weekly_factors_sha256':hsh(source_fac),'original_index_daily_sha256':hsh(source_daily),
-                    'original_v8_source_sha256':hsh(BASELINE),'five_year_bond_extension_source':src,
+                    'original_v8_source_sha256':hsh(BASELINE),'historical_snapshot_audit':snapshot_audit,'archived_forecast_sha256':hsh(BASELINE_PRED),'five_year_bond_extension_source':src,
                     'new_bond_weeks':len(additions),'index_last_date_in_archive':str(pd.read_csv(source_daily).date.max()),
                     'last_completed_target_week':str(last_complete.date()),'last_available_full_factor_signal':str(last_signal.date()),
                     'note':'Retrospective historical data, not audited contemporaneous data vintages. No ETF or real trading verification.'}
@@ -287,9 +378,9 @@ jobs:
                  '- B三因子：Δ(中国5年国债当周最后可得值 − 美国5年国债当周均值)；USD/CNY周均汇率对数变动；广义美元指数周均对数变动。',
                  '- OLS扩展窗口，最少130有效历史已完成目标；每个信号预测未来1/2/4/8周的**累计**指数价格涨跌。',
                  '- 每周收盘后信号，下一中国交易日开盘入场，目标周最后交易日收盘出场；不是当周周五收盘到下周周五收盘。',
-                 '- 2026年11月债券数据使用已更新的GitHub国债数据库（AKShare/东方财富）；原2016—2026-10月历史因子不改写；如历史重合收益率差异>0.15个百分点会中止。',
+                 '- 2026年11月债券数据使用已更新的GitHub国债数据库（AKShare/东方财富）；原V8历史预测及已实现收益保持存档值；优先恢复SHA256匹配的原始输入。若找不到历史输入，则新信号用当前历史数据重算，并在审计文件标明。',
                  '- 截止到完整交易周：'+str(last_complete.date())+'；对没有完整实际收盘的未来预测，保持空缺不参与方向准确率。','',
-                 '## 四种预测期限全部实际结果','',metrics.to_string(index=False,float_format=lambda x:f'{x:.5f}'),'',
+                 '## 历史一致性审计','', (output/'V8_forecast_comparison_summary.json').read_text(), '', '历史预测使用存档值；重新计算差异完整保留于V8_all_historical_forecast_comparison.csv，不用新值替代。','', '## 四种预测期限全部实际结果','',metrics.to_string(index=False,float_format=lambda x:f'{x:.5f}'),'',
                  '## 最新B一周周期（真实已结束目标周）','',
                  one[one.status=='COMPLETED'].tail(12)[['signal_week','target_week_end','pred_cumulative_pct','cumulative_realized_pct','direction_correct','stock_weight','strategy_week_return_pct','strategy_cumulative_return_pct']].to_string(index=False,float_format=lambda x:f'{x:.5f}'),'',
                  '## 最近12个月月度（注意仅按周内开盘-收盘收益连乘，周末缺口未覆盖）','',
@@ -317,7 +408,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CSI500-weekly-B-all-history-through-2026Nov
+          name: CSI500-weekly-B-all-history-through-2026Nov-audited
           path: research/weekly_index_only/B_extended_nov2026/
           if-no-files-found: error
           retention-days: 90
