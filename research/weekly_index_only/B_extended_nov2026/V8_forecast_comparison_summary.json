@@ -1,0 +1,8 @@
+{
+  "archived_rows": 1132,
+  "matched_rows": 1132,
+  "max_abs_prediction_diff_pp": 2.220446049250313e-15,
+  "max_abs_actual_diff_pp": 3.552713678800501e-15,
+  "sign_changes": 0,
+  "training_count_changes": 0
+}

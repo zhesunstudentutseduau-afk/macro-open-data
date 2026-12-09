@@ -1,0 +1,5 @@
+﻿week_end,CN_5Y_last,US_5Y_avg,d_spread_5Y,fx_log_change,dollar_log_change,CN_observations,US_observations,bond_source
+2026-11-06,1.3115,4.672,0.0863,0.0564127507774,-0.0910659954317,5,5,GitHub data/china_us_yields_daily.csv (AKShare/Eastmoney; SHA256 546b57f8207880d84bfdaa664acc1e27a67d829ad62fc71dff83b7dc2af22ac4)
+2026-11-13,1.3307,4.8525,-0.1613,0.0608780553419,0.533057993461,5,4,GitHub data/china_us_yields_daily.csv (AKShare/Eastmoney; SHA256 546b57f8207880d84bfdaa664acc1e27a67d829ad62fc71dff83b7dc2af22ac4)
+2026-11-20,1.3262,4.858,-0.01,-0.0428806829097,0.736686810173,5,5,GitHub data/china_us_yields_daily.csv (AKShare/Eastmoney; SHA256 546b57f8207880d84bfdaa664acc1e27a67d829ad62fc71dff83b7dc2af22ac4)
+2026-11-27,1.3322,4.705,0.159,-0.0572278701088,0.717300064882,5,4,GitHub data/china_us_yields_daily.csv (AKShare/Eastmoney; SHA256 546b57f8207880d84bfdaa664acc1e27a67d829ad62fc71dff83b7dc2af22ac4)

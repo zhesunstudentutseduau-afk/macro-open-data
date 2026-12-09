@@ -1,0 +1,16 @@
+{
+  "weekly_macro_factors.csv": {
+    "recorded_v8_sha256": "8b9870ba50a4bba751f1ea38e1c8a7fa0cb9de45479806e11b4df07d115979c1",
+    "current_sha256": "2f63acb8ac71a04584310deb1acff302714198e2af7e8dfc461bdb1c4c74e919",
+    "recovered_v8_sha256": "8b9870ba50a4bba751f1ea38e1c8a7fa0cb9de45479806e11b4df07d115979c1",
+    "source": "236744dcb4f9b16c29ff5e7529bcd69ff8a2ecb2",
+    "preserved_through": "2026-10-23 00:00:00"
+  },
+  "csi500_index_daily.csv": {
+    "recorded_v8_sha256": "96a864553a2e85fca161a380f6daf4b2a4f9cfda7f760649b00bc80cdf3c0978",
+    "current_sha256": "c52c71254e0ee705a31698f02d0fc671aefdfd1e1682c8912be5046d78394d62",
+    "recovered_v8_sha256": "96a864553a2e85fca161a380f6daf4b2a4f9cfda7f760649b00bc80cdf3c0978",
+    "source": "236744dcb4f9b16c29ff5e7529bcd69ff8a2ecb2",
+    "preserved_through": "2026-10-30 00:00:00"
+  }
+}

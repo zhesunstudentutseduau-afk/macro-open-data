@@ -1,0 +1,35 @@
+{
+  "model": "Experiment B, ORIGINAL Weekly V8 OLS",
+  "horizons_weeks": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "original_weekly_factors_sha256": "2f63acb8ac71a04584310deb1acff302714198e2af7e8dfc461bdb1c4c74e919",
+  "original_index_daily_sha256": "c52c71254e0ee705a31698f02d0fc671aefdfd1e1682c8912be5046d78394d62",
+  "original_v8_source_sha256": "2b45f305da8c42f0d44bc8a31eaaf4578e1346caf248b1aac2da42e59c1d601b",
+  "historical_snapshot_audit": {
+    "weekly_macro_factors.csv": {
+      "recorded_v8_sha256": "8b9870ba50a4bba751f1ea38e1c8a7fa0cb9de45479806e11b4df07d115979c1",
+      "current_sha256": "2f63acb8ac71a04584310deb1acff302714198e2af7e8dfc461bdb1c4c74e919",
+      "recovered_v8_sha256": "8b9870ba50a4bba751f1ea38e1c8a7fa0cb9de45479806e11b4df07d115979c1",
+      "source": "236744dcb4f9b16c29ff5e7529bcd69ff8a2ecb2",
+      "preserved_through": "2026-10-23 00:00:00"
+    },
+    "csi500_index_daily.csv": {
+      "recorded_v8_sha256": "96a864553a2e85fca161a380f6daf4b2a4f9cfda7f760649b00bc80cdf3c0978",
+      "current_sha256": "c52c71254e0ee705a31698f02d0fc671aefdfd1e1682c8912be5046d78394d62",
+      "recovered_v8_sha256": "96a864553a2e85fca161a380f6daf4b2a4f9cfda7f760649b00bc80cdf3c0978",
+      "source": "236744dcb4f9b16c29ff5e7529bcd69ff8a2ecb2",
+      "preserved_through": "2026-10-30 00:00:00"
+    }
+  },
+  "archived_forecast_sha256": "f5e8ce640021e0116cad29e7d02cbb161e6517b3ae98fd9c5475ede2e3ed3b6f",
+  "five_year_bond_extension_source": "GitHub data/china_us_yields_daily.csv (AKShare/Eastmoney; SHA256 546b57f8207880d84bfdaa664acc1e27a67d829ad62fc71dff83b7dc2af22ac4)",
+  "new_bond_weeks": 4,
+  "index_last_date_in_archive": "2026-12-02",
+  "last_completed_target_week": "2026-11-27",
+  "last_available_full_factor_signal": "2026-11-27",
+  "note": "Retrospective historical data, not audited contemporaneous data vintages. No ETF or real trading verification."
+}
