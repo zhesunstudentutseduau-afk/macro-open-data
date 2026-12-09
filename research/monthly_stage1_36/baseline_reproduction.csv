@@ -1,0 +1,4 @@
+old,new,n,max_abs_pred_diff,position_diff
+A,CN2_end-US2_avg,66,1.3322676295501878e-15,0
+B,CN5_end-US5_avg,66,8.881784197001252e-16,0
+V1,CN10_end-US10_avg,66,8.881784197001252e-16,0

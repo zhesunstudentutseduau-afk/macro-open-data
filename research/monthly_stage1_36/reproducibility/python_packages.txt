@@ -1,0 +1,9 @@
+numpy==2.2.6
+packaging==26.4
+pandas==2.2.3
+patsy==1.0.3
+python-dateutil==4.0.0
+pytz==2026.6
+scipy==1.15.3
+statsmodels==0.14.4
+tzdata==2026.6

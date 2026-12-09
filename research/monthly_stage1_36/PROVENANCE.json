@@ -1,0 +1,12 @@
+{
+  "partial": false,
+  "method": "OLS expanding, t+2 single month; 0 threshold; 0.1 percentage point per position switch; cash 0; HAC lags=3. Primary archive-preserving 66m; extended 68/69m not independent. Uniform daily sensitivity only. No contemporaneous vintage audit. All inference exploratory, Holm/BH only current family, not all earlier models. Bootstrap centered joint circular blocks, global max mean active return not alpha test.",
+  "input_hashes": {
+    "archive.csv": "7bf5f1a2430889444142f7f8f5282fc98b03b398eb1c053e12ee0dc7ccdf8854",
+    "old_predictions.csv": "e88bd2e40f1bbc78eb2a6b5504e0929ac684b265d28949dc0d9330f87a5928f7",
+    "us10_end.csv": "90991509f6831aaf882d39b6584663968c86c8e67402b9084c7c84fe1f672584",
+    "china_us_yields_daily.csv": "546b57f8207880d84bfdaa664acc1e27a67d829ad62fc71dff83b7dc2af22ac4",
+    "china_us_yields_monthend.csv": "50a47b226447964ff747800fefd617286be5d95b30f971647e460d1a0aed10b0"
+  },
+  "extension_note": "September fx/usd and September-November index observations copied from earlier research archive/reconstruction, not independently verified in this run. No synthetic data used for empirical output."
+}

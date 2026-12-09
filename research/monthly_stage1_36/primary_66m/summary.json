@@ -1,0 +1,25 @@
+{
+  "n_models": 36,
+  "period": [
+    "2021-03",
+    "2026-08"
+  ],
+  "n_months": 66,
+  "benchmark_return": 24.93141246387456,
+  "fx_only_return": -16.078193367279713,
+  "fx_only_hit": 46.96969696969697,
+  "index_up_hit": 48.484848484848484,
+  "beat_index_n": 19,
+  "positive_n": 30,
+  "median_return": 27.14396932234998,
+  "raw_alpha_pass": 10,
+  "holm_alpha_pass": 0,
+  "bh_alpha_pass": 0,
+  "holm_cw_pass": 0,
+  "global_index_p_block6": 0.1839,
+  "global_fx_p_block6": 0.0095,
+  "pre2024_winner": "CN5_end-US2_avg",
+  "pre2024_return": 15.85721100574573,
+  "post2023_return": 56.61438427919807,
+  "post2023_index": 46.4547429231913
+}
