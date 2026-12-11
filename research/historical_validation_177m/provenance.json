@@ -1,0 +1,11 @@
+{
+  "draws_per_mechanism": 999,
+  "seed": 20261210,
+  "source_sha256": {
+    "expanded_input.csv": "7c04247c1a9d934c814b97074fe55c079103bc27ef73ee57b5275da525bc4972",
+    "old_usd.csv": "9ae17c5c9da3df0391e12b77889a585c398bb159e816b89b80664f014850c897",
+    "uniform_legacy_usd_monthly.csv": "333fc52cbcb635fe1895b44aced636027210777894b54f2faa7c2f875de199fc",
+    "uniform_legacy_usd_nested.csv": "2b864609c8daed62c453cc9aeb16776dbdde07bb5bf1120deb0cbff72268bca6"
+  },
+  "note": "Historical retrospective, latest data vintage; randomization preserves split distributions not every dependence. Fixed arm reselects nested model from permuted realized returns; it is not fixed nested path."
+}
