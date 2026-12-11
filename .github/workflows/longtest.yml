@@ -1,0 +1,99 @@
+name: CSI500 long history validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy pandas
+      - name: Audit and run 999 draws per null
+        run: |
+          cat > /tmp/retrain_long.py <<'PYCODE'
+          import argparse, json, hashlib
+          from pathlib import Path
+          import numpy as np, pandas as pd
+          from itertools import product
+          CN=[f'CN{n}_{k}' for n in (2,5,10) for k in ('avg','end')]; US=[f'US{n}_{k}' for n in (2,5,10) for k in ('avg','end')]
+          MODELS=[f'{c}-{u}' for c,u in product(CN,US)]; B='CN5_end-US5_avg'; C='CN5_end-US2_avg'; names=MODELS+['FX_ONLY']; bi=names.index(B); ci=names.index(C)
+          def read(p): return pd.read_csv(p,index_col=0)
+          def features(d,model):
+              x=[np.ones(len(d)),100*np.log(d.fx).diff(),100*np.log(d.usd).diff()]
+              if model!='FX_ONLY':
+                  c,u=model.split('-');x.append((d[c]-d[u]).diff())
+              return np.column_stack(x)
+          def weights(d):
+              N=len(d);T=N-62; W=np.zeros((len(names),T,N))
+              for k,model in enumerate(names):
+                  X=features(d,model)
+                  for i,m in enumerate(range(62,N)):
+                      t=m-2;h=np.arange(1,t-1);assert len(h)>=58 and h[-1]+2<=t
+                      W[k,i,h+2]=X[t]@np.linalg.pinv(X[h])
+              return W
+          def paths(pred,y):
+              p=(pred>0).astype(np.int8);r=p*y-.1*np.abs(np.diff(p,axis=-1,prepend=0));return p,r
+          def cum(r): return 100*np.expm1(np.log1p(np.asarray(r)/100).sum(axis=-1))
+          def nested(p,r,y):
+              # batch, model, month; selection through target minus 2 months, ties match source model order
+              scores=np.cumsum(np.log1p(r[:,:36]/100),axis=-1);s=scores[:,:,23:-2];m=(s>=s.max(axis=1,keepdims=True)-1e-12).argmax(axis=1);pos=np.take_along_axis(p[:,:,25:],m[:,None,:],axis=1)[:,0,:]; ret=pos*y[:,25:]-.1*np.abs(np.diff(pos,axis=-1,prepend=0));return m,pos,ret
+          def perm(a,rng,kind):
+              if kind=='monthly':return rng.permutation(a)
+              if kind=='circular':return np.roll(a,rng.integers(0,len(a)))
+              L=int(kind[5:]); blocks=[a[i:i+L] for i in range(0,len(a),L)];return np.concatenate([blocks[i] for i in rng.permutation(len(blocks))])
+          def main():
+              ap=argparse.ArgumentParser();ap.add_argument('--source',required=True);ap.add_argument('--out',required=True);ap.add_argument('--draws',type=int,default=999);ap.add_argument('--seed',type=int,default=20261210);a=ap.parse_args();src=Path(a.source);out=Path(a.out);out.mkdir(parents=True,exist_ok=True)
+              d=read(src/'expanded_input.csv');old=read(src/'old_usd.csv').iloc[:,0];assert list(d.index)==list(pd.period_range(d.index[0],d.index[-1],freq='M').astype(str));delta=np.log(d.usd).diff();old_delta=np.log(old.reindex(d.index)).diff();delta.loc[d.index<'2019-02']=old_delta.loc[d.index<'2019-02'];delta.iloc[0]=0.;d['usd']=100*np.exp(delta.cumsum());N=len(d);T=N-62; y=d.y.to_numpy();assert np.isfinite(y[3:]).all();y=np.nan_to_num(y);W=weights(d);assert np.isfinite(W).all();pred=W@y;p,r=paths(pred,y[62:]);m,np0,nr=nested(p[None],r[None],y[None,62:]);ref=read(src/'uniform_legacy_usd_monthly.csv');rn=read(src/'uniform_legacy_usd_nested.csv'); audit=[]
+              for k,name in enumerate(names):
+                  g=ref[ref.model==name];assert list(g.index)==list(d.index[62:]);audit.append((name,np.max(np.abs(pred[k]-g.pred)),int(np.sum(p[k]!=g.position)),np.max(np.abs(r[k]-g.ret)),cum(r[k])))
+              audit.append(('NESTED36',np.nan,int(np.sum(np0[0]!=rn.position)),np.max(np.abs(nr[0]-rn.ret)),cum(nr[0])))
+              audit=pd.DataFrame(audit,columns=['model','max_pred_error','position_mismatch','max_return_error','cumulative_return']);audit.to_csv(out/'baseline_audit.csv',index=False);assert audit.max_pred_error.max()<1e-8 and audit.position_mismatch.sum()==0 and audit.max_return_error.max()<1e-8 and (np.array(names)[m[0]]==rn.model.to_numpy()).all(), 'Original baseline mismatch: see baseline_audit.csv'
+              observed=np.r_[cum(r),cum(r[:36]).max(),cum(nr[0])]; labels=names+['MAX36','NESTED36']; rows=[];rng=np.random.default_rng(a.seed); flat=W.reshape(-1,N)
+              for kind in ['monthly','block3','block6','block12','circular']:
+                  for method in ['fixed','retrained']:
+                      allret=[]
+                      for start in range(0,a.draws,32):
+                          Z=np.stack([np.r_[y[:3],perm(y[3:62],rng,kind),perm(y[62:],rng,kind)] for _ in range(min(32,a.draws-start))]);Y=Z[:,62:];P=(flat@Z.T).reshape(len(names),T,-1).transpose(2,0,1) if method=='retrained' else np.broadcast_to(pred,(len(Z),*pred.shape));pp,rr=paths(P,Y[:,None,:]);v=cum(rr);_,_,nn=nested(pp,rr,Y);allret.append(np.column_stack([v,v[:,:36].max(axis=1),cum(nn)]))
+                      V=np.concatenate(allret);pd.DataFrame(V,columns=labels).to_csv(out/f'{method}_{kind}_draws.csv.gz',index=False)
+                      for k,name in enumerate(labels):
+                          x=V[:,k];rows.append(dict(method=method,mechanism=kind,model=name,observed=observed[k],median=np.median(x),p95=np.quantile(x,.95),p=(1+np.sum(x>=observed[k]-1e-10))/(a.draws+1),family_max_p=(1+np.sum(V[:,37]>=observed[k]-1e-10))/(a.draws+1) if k<36 else np.nan))
+              pd.DataFrame(rows).to_csv(out/'random_summary.csv',index=False)
+              records=[];coefs=[]
+              for name in [B,C]:
+                  X=features(d,name)
+                  for start in ['2007-01','2009-01','2011-01','2013-01','2016-01']:
+                      if start not in d.index:continue
+                      j=d.index.get_loc(start)
+                      for window in [0,60,120]:
+                          ps=[];ys=[];months=[]
+                          for i in range(62,N):
+                              if d.index[i]<'2021-03':continue
+                              t=i-2;h=np.arange(max(j+1,t-1-window if window else j+1),t-1)
+                              if len(h)<58:continue
+                              beta=np.linalg.lstsq(X[h],y[h+2],rcond=None)[0];ps.append(X[t]@beta);ys.append(y[i]);months.append(d.index[i]);coefs.append([name,start,window,d.index[i],len(h),*beta])
+                          if not ps:continue
+                          po,rr=paths(np.array(ps),np.array(ys));records.append([name,start,window,len(ps),months[0],months[-1],cum(rr),cum(ys),100*np.mean(po==(np.array(ys)>0))])
+              pd.DataFrame(records,columns=['model','training_start','window','n','start','end','return_pct','index_pct','hit_pct']).to_csv(out/'training_sensitivity.csv',index=False);pd.DataFrame(coefs,columns=['model','training_start','window','target','n','intercept','fx','usd','spread']).to_csv(out/'coefficients.csv',index=False)
+              (out/'provenance.json').write_text(json.dumps({'draws_per_mechanism':a.draws,'seed':a.seed,'source_sha256':{f:hashlib.sha256((src/f).read_bytes()).hexdigest() for f in ['expanded_input.csv','old_usd.csv','uniform_legacy_usd_monthly.csv','uniform_legacy_usd_nested.csv']},'note':'Historical retrospective, latest data vintage; randomization preserves split distributions not every dependence. Fixed arm reselects nested model from permuted realized returns; it is not fixed nested path.'},indent=2));print('PASS',N,T,a.draws)
+          if __name__=='__main__':main()
+          PYCODE
+          python /tmp/retrain_long.py --source research/historical_extension_2007_2026 --out research/historical_validation_177m --draws 999
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: long-validation
+          path: research/historical_validation_177m
+      - name: Commit verified results
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research/historical_validation_177m
+          git diff --cached --quiet || git commit -m 'Long history null validation'
+          git push
