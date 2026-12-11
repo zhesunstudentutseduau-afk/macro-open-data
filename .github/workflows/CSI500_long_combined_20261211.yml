@@ -1,0 +1,257 @@
+name: CSI500 long history combined validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install numpy pandas statsmodels
+      - name: Prepare original input and research code
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/csi500_research results/input
+          for f in expanded_input.csv old_usd.csv uniform_legacy_usd_monthly.csv uniform_legacy_usd_nested.csv; do
+            cp "research/historical_extension_2007_2026/$f" "results/input/$f"
+          done
+          cat > /tmp/csi500_research/retrain_long.py <<'PYCODE'
+          import argparse, json, hashlib
+          from pathlib import Path
+          import numpy as np, pandas as pd
+          from itertools import product
+          CN=[f'CN{n}_{k}' for n in (2,5,10) for k in ('avg','end')]; US=[f'US{n}_{k}' for n in (2,5,10) for k in ('avg','end')]
+          MODELS=[f'{c}-{u}' for c,u in product(CN,US)]; B='CN5_end-US5_avg'; C='CN5_end-US2_avg'; names=MODELS+['FX_ONLY']; bi=names.index(B); ci=names.index(C)
+          def read(p): return pd.read_csv(p,index_col=0)
+          def features(d,model):
+              x=[np.ones(len(d)),100*np.log(d.fx).diff(),100*np.log(d.usd).diff()]
+              if model!='FX_ONLY':
+                  c,u=model.split('-');x.append((d[c]-d[u]).diff())
+              return np.column_stack(x)
+          def weights(d):
+              N=len(d);T=N-62; W=np.zeros((len(names),T,N))
+              for k,model in enumerate(names):
+                  X=features(d,model)
+                  for i,m in enumerate(range(62,N)):
+                      t=m-2;h=np.arange(1,t-1);assert len(h)>=58 and h[-1]+2<=t
+                      W[k,i,h+2]=X[t]@np.linalg.pinv(X[h])
+              return W
+          def paths(pred,y):
+              p=(pred>0).astype(np.int8);r=p*y-.1*np.abs(np.diff(p,axis=-1,prepend=0));return p,r
+          def cum(r): return 100*np.expm1(np.log1p(np.asarray(r)/100).sum(axis=-1))
+          def nested(p,r,y):
+              # batch, model, month; selection through target minus 2 months, ties match source model order
+              scores=np.cumsum(np.log1p(r[:,:36]/100),axis=-1);s=scores[:,:,23:-2];m=(s>=s.max(axis=1,keepdims=True)-1e-12).argmax(axis=1);pos=np.take_along_axis(p[:,:,25:],m[:,None,:],axis=1)[:,0,:]; ret=pos*y[:,25:]-.1*np.abs(np.diff(pos,axis=-1,prepend=0));return m,pos,ret
+          def perm(a,rng,kind):
+              if kind=='monthly':return rng.permutation(a)
+              if kind=='circular':return np.roll(a,rng.integers(0,len(a)))
+              L=int(kind[5:]); blocks=[a[i:i+L] for i in range(0,len(a),L)];return np.concatenate([blocks[i] for i in rng.permutation(len(blocks))])
+          def main():
+              ap=argparse.ArgumentParser();ap.add_argument('--source',required=True);ap.add_argument('--out',required=True);ap.add_argument('--draws',type=int,default=999);ap.add_argument('--seed',type=int,default=20261210);a=ap.parse_args();src=Path(a.source);out=Path(a.out);out.mkdir(parents=True,exist_ok=True)
+              d=read(src/'expanded_input.csv');old=read(src/'old_usd.csv').iloc[:,0];assert list(d.index)==list(pd.period_range(d.index[0],d.index[-1],freq='M').astype(str));delta=np.log(d.usd).diff();old_delta=np.log(old.reindex(d.index)).diff();delta.loc[d.index<'2019-02']=old_delta.loc[d.index<'2019-02'];delta.iloc[0]=0.;d['usd']=100*np.exp(delta.cumsum());N=len(d);T=N-62; y=d.y.to_numpy();assert np.isfinite(y[3:]).all();y=np.nan_to_num(y);W=weights(d);assert np.isfinite(W).all();pred=W@y;p,r=paths(pred,y[62:]);m,np0,nr=nested(p[None],r[None],y[None,62:]);ref=read(src/'uniform_legacy_usd_monthly.csv');rn=read(src/'uniform_legacy_usd_nested.csv'); audit=[]
+              for k,name in enumerate(names):
+                  g=ref[ref.model==name];assert list(g.index)==list(d.index[62:]);audit.append((name,np.max(np.abs(pred[k]-g.pred)),int(np.sum(p[k]!=g.position)),np.max(np.abs(r[k]-g.ret)),cum(r[k])))
+              audit.append(('NESTED36',np.nan,int(np.sum(np0[0]!=rn.position)),np.max(np.abs(nr[0]-rn.ret)),cum(nr[0])))
+              audit=pd.DataFrame(audit,columns=['model','max_pred_error','position_mismatch','max_return_error','cumulative_return']);audit.to_csv(out/'baseline_audit.csv',index=False);assert audit.max_pred_error.max()<1e-8 and audit.position_mismatch.sum()==0 and audit.max_return_error.max()<1e-8 and (np.array(names)[m[0]]==rn.model.to_numpy()).all(), 'Original baseline mismatch: see baseline_audit.csv'
+              observed=np.r_[cum(r),cum(r[:36]).max(),cum(nr[0])]; labels=names+['MAX36','NESTED36']; rows=[];rng=np.random.default_rng(a.seed); flat=W.reshape(-1,N)
+              for kind in ['monthly','block3','block6','block12','circular']:
+                  for method in ['fixed','retrained']:
+                      allret=[]
+                      for start in range(0,a.draws,32):
+                          Z=np.stack([np.r_[y[:3],perm(y[3:62],rng,kind),perm(y[62:],rng,kind)] for _ in range(min(32,a.draws-start))]);Y=Z[:,62:];P=(flat@Z.T).reshape(len(names),T,-1).transpose(2,0,1) if method=='retrained' else np.broadcast_to(pred,(len(Z),*pred.shape));pp,rr=paths(P,Y[:,None,:]);v=cum(rr);_,_,nn=nested(pp,rr,Y);allret.append(np.column_stack([v,v[:,:36].max(axis=1),cum(nn)]))
+                      V=np.concatenate(allret);pd.DataFrame(V,columns=labels).to_csv(out/f'{method}_{kind}_draws.csv.gz',index=False)
+                      for k,name in enumerate(labels):
+                          x=V[:,k];rows.append(dict(method=method,mechanism=kind,model=name,observed=observed[k],median=np.median(x),p95=np.quantile(x,.95),p=(1+np.sum(x>=observed[k]-1e-10))/(a.draws+1),family_max_p=(1+np.sum(V[:,37]>=observed[k]-1e-10))/(a.draws+1) if k<36 else np.nan))
+              pd.DataFrame(rows).to_csv(out/'random_summary.csv',index=False)
+              records=[];coefs=[]
+              for name in [B,C]:
+                  X=features(d,name)
+                  for start in ['2007-01','2009-01','2011-01','2013-01','2016-01']:
+                      if start not in d.index:continue
+                      j=d.index.get_loc(start)
+                      for window in [0,60,120]:
+                          ps=[];ys=[];months=[]
+                          for i in range(62,N):
+                              if d.index[i]<'2021-03':continue
+                              t=i-2;h=np.arange(max(j+1,t-1-window if window else j+1),t-1)
+                              if len(h)<58:continue
+                              beta=np.linalg.lstsq(X[h],y[h+2],rcond=None)[0];ps.append(X[t]@beta);ys.append(y[i]);months.append(d.index[i]);coefs.append([name,start,window,d.index[i],len(h),*beta])
+                          if not ps:continue
+                          po,rr=paths(np.array(ps),np.array(ys));records.append([name,start,window,len(ps),months[0],months[-1],cum(rr),cum(ys),100*np.mean(po==(np.array(ys)>0))])
+              pd.DataFrame(records,columns=['model','training_start','window','n','start','end','return_pct','index_pct','hit_pct']).to_csv(out/'training_sensitivity.csv',index=False);pd.DataFrame(coefs,columns=['model','training_start','window','target','n','intercept','fx','usd','spread']).to_csv(out/'coefficients.csv',index=False)
+              (out/'provenance.json').write_text(json.dumps({'draws_per_mechanism':a.draws,'seed':a.seed,'source_sha256':{f:hashlib.sha256((src/f).read_bytes()).hexdigest() for f in ['expanded_input.csv','old_usd.csv','uniform_legacy_usd_monthly.csv','uniform_legacy_usd_nested.csv']},'note':'Historical retrospective, latest data vintage; randomization preserves split distributions not every dependence. Fixed arm reselects nested model from permuted realized returns; it is not fixed nested path.'},indent=2));print('PASS',N,T,a.draws)
+          if __name__=='__main__':main()
+          PYCODE
+          cat > /tmp/csi500_research/validate_candidates.py <<'PYCODE'
+          import argparse, json, hashlib
+          from pathlib import Path
+          import numpy as np, pandas as pd
+          import statsmodels.api as sm
+          from statsmodels.stats.multitest import multipletests
+          from retrain_long import MODELS, B, C, read, cum, paths
+
+          PERIODS=[('full','1900-01','9999-12'),('early','2012-03','2015-12'),('middle','2016-01','2021-02'),('recent','2021-03','2026-11'),('pre2019','2012-03','2018-12'),('post2019','2019-01','2026-11')]
+
+          def design(d, model):
+              cols=[np.ones(len(d)),100*np.log(d.fx).diff(),100*np.log(d.usd).diff()]
+              if model!='FX_ONLY':
+                  for edge in model.split(' + '):
+                      assert edge in MODELS, edge
+                      c,u=edge.split('-');cols.append((d[c]-d[u]).diff())
+              return np.column_stack(cols)
+
+          def predict(d,model):
+              X=design(d,model); y=d.y.to_numpy(); preds=[];means=[];coefs=[];windows=[]
+              for m in range(62,len(d)):
+                  t=m-2;h=np.arange(1,t-1);assert h[-1]+2<=t and len(h)>=58
+                  assert np.isfinite(X[h]).all() and np.isfinite(X[t]).all() and np.isfinite(y[h+2]).all() and np.isfinite(y[m]), (model,m)
+                  beta=np.linalg.lstsq(X[h],y[h+2],rcond=None)[0];preds.append(X[t]@beta);means.append(y[h+2].mean());coefs.append(beta)
+                  z=[]
+                  for w in [36,48,60]:
+                      hw=h[-w:];z.append(X[t]@np.linalg.lstsq(X[hw],y[hw+2],rcond=None)[0] if len(hw)==w else np.nan)
+                  windows.append(z)
+              return np.array(preds),np.array(means),np.array(windows),coefs
+
+          def metrics(p,r,y,pred,mean):
+              wealth=np.r_[1.,np.cumprod(1+r/100)]; base=np.sum((y-mean)**2); exp=float(p.mean()); alpha=sm.OLS(r,sm.add_constant(y,has_constant='add')).fit(cov_type='HAC',cov_kwds={'maxlags':3},use_t=True)
+              ex=sm.OLS(r-y,np.ones((len(y),1))).fit(cov_type='HAC',cov_kwds={'maxlags':3},use_t=True)
+              return dict(n=len(y),cumulative=cum(r),index=cum(y),excess_pp=cum(r)-cum(y),exposure=100*exp,matched_exposure_return=cum(exp*y),matched_exposure_excess_pp=cum(r)-cum(exp*y),oos_r2=100*(1-np.sum((y-pred)**2)/base) if base else np.nan,rmse=np.sqrt(np.mean((y-pred)**2)),hit=100*np.mean(p==(y>0)),always_long_hit=100*np.mean(y>0),max_dd=100*(wealth/np.maximum.accumulate(wealth)-1).min(),annual_volatility=np.std(r,ddof=1)*np.sqrt(12),alpha_annual=12*alpha.params[0],alpha_p=alpha.pvalues[0],beta=alpha.params[1],hac_excess_p=ex.pvalues[0])
+
+          def run(src, out, table, smoke=False):
+              out.mkdir(parents=True,exist_ok=True)
+              d=read(src/'expanded_input.csv');old=read(src/'old_usd.csv').iloc[:,0]; assert list(d.index)==list(pd.period_range(d.index[0],d.index[-1],freq='M').astype(str)); assert smoke or (d.index[0]=='2007-01' and d.index[-1]=='2026-11' and len(d)==239)
+              delta=np.log(d.usd).diff(); od=np.log(old.reindex(d.index)).diff(); delta.loc[d.index<'2019-02']=od.loc[d.index<'2019-02']; delta.iloc[0]=0.; d['usd']=100*np.exp(delta.cumsum()); dates=np.asarray(d.index[62:]); y=d.y.to_numpy()[62:]
+              audit=pd.read_csv(out.parent/'stage1'/'baseline_audit.csv');assert len(audit)==38 and audit.max_pred_error.max()<1e-8 and audit.position_mismatch.sum()==0 and audit.max_return_error.max()<1e-8
+              tab=pd.read_csv(table,keep_default_na=False);assert len(tab)==441 and tab.model.is_unique
+              meta=tab.set_index('model').to_dict('index');models=list(dict.fromkeys(MODELS+['FX_ONLY']+tab.model.tolist())); summary=[];monthly=[];stress=[];coefrows=[];short_audit=[]
+              ref=read(src/'uniform_legacy_usd_monthly.csv')
+              for model in models:
+                  pred,mean,w,coefs=predict(d,model);p,r=paths(pred,y); info=meta.get(model,{}); alias=info.get('alias','') or ('CN5_end-US2_avg' if model==C else model if model=='FX_ONLY' else '')
+                  if model in MODELS+['FX_ONLY']:
+                      g=ref[ref.model==model]; assert list(g.index)==list(dates); assert np.max(np.abs(g.pred-pred))<1e-8 and np.array_equal(g.position,p) and np.max(np.abs(g.ret-r))<1e-8
+                  for m,dt in enumerate(dates):
+                      monthly.append((model,alias,dt,pred[m],mean[m],int(p[m]),r[m],y[m],*w[m]))
+                  # Keep original continuous positions and fees when slicing subperiods.
+                  for label,start,end in PERIODS:
+                      mask=(dates>=start)&(dates<=end)
+                      if mask.sum()<12:continue
+                      summary.append(dict(model=model,alias=alias,period=label,first=dates[mask][0],last=dates[mask][-1],in_candidate441=model in meta,cluster7=info.get('cluster_7month',''),n_factors=0 if model=='FX_ONLY' else len(model.split(' + '))+2,**metrics(p[mask],r[mask],y[mask],pred[mask],mean[mask])))
+                  # For comparability all stress arms use the same dates (first 60 train observations), reset initial position.
+                  mask=np.isfinite(w).all(axis=1); assert mask.any(); yy=y[mask]; pp=pred[mask]; tests={'base':pp>0,**{f'threshold_{v}':pp>v for v in [.1,.2,.5]},**{f'window_{v}':w[mask,i]>0 for i,v in enumerate([36,48,60])}}
+                  results={k:cum(z*yy-.1*np.abs(np.diff(z.astype(int),prepend=0))) for k,z in tests.items()};stress.append(dict(model=model,alias=alias,n=len(yy),start=dates[mask][0],end=dates[mask][-1],index=cum(yy),**results,worst_stress=min(v for k,v in results.items() if k!='base')))
+                  if alias or model in [B,C]:
+                      keys=['intercept','fx','usd']+([] if model=='FX_ONLY' else model.split(' + '));coefrows.extend((model,alias,dt,k,float(v)) for dt,coef in zip(dates,coefs) for k,v in zip(keys,coef))
+              s=pd.DataFrame(summary);s['alpha_p_holm_tested_pool']=np.nan
+              for label,g in s.groupby('period'):
+                  s.loc[g.index,'alpha_p_holm_tested_pool']=multipletests(g.alpha_p.to_numpy(),method='holm')[1]
+              s.to_csv(out/'summary_by_period.csv',index=False); pd.DataFrame(stress).to_csv(out/'pressure_tests.csv',index=False);pd.DataFrame(monthly,columns=['model','alias','month','pred','historical_mean_pred','position','net_return','actual','pred_window36','pred_window48','pred_window60']).to_csv(out/'monthly.csv.gz',index=False);pd.DataFrame(coefrows,columns=['model','alias','month','term','coefficient']).to_csv(out/'named_coefficients.csv.gz',index=False)
+              s[s.alias.ne('')].to_csv(out/'named_summary.csv',index=False);s[s.model.isin(tab.loc[tab.cluster_representative.astype(str).str.lower()=='true','model'])].to_csv(out/'cluster_representative_summary.csv',index=False)
+              (out/'provenance.json').write_text(json.dumps(dict(models=len(models),candidate441=len(tab),months=len(dates),smoke=smoke,source_sha256={f:hashlib.sha256((src/f).read_bytes()).hexdigest() for f in ['expanded_input.csv','old_usd.csv','uniform_legacy_usd_monthly.csv','uniform_legacy_usd_nested.csv']},candidate_sha256=hashlib.sha256(table.read_bytes()).hexdigest(),note='Retrospective selection on overlapping sample; Holm only tested pool and period, not original 1.44m search. Matched exposure benchmark uses realized average exposure retrospectively, before rebalancing costs. Pressure variants compare common dates starting at 60 realized training pairs, not the original 69-month stress table. No new parameter selection.'),indent=2))
+              print('PASS candidate validation',len(models),len(dates),len(s))
+
+          if __name__=='__main__':
+              a=argparse.ArgumentParser();a.add_argument('--source',type=Path,required=True);a.add_argument('--out',type=Path,required=True);a.add_argument('--table',type=Path,required=True);a.add_argument('--smoke',action='store_true');x=a.parse_args();run(x.source,x.out,x.table,x.smoke)
+          PYCODE
+          base64 -d <<'B64' | gzip -d > /tmp/csi500_research/candidates.csv
+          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
+          UskAAA==
+          B64
+          cp /tmp/csi500_research/candidates.csv results/input/candidates.csv
+          cp /tmp/csi500_research/*.py results/input/
+          python -c "import pandas as pd; d=pd.read_csv('results/input/expanded_input.csv',index_col=0); assert list(d.index)==list(pd.period_range('2007-01','2026-11',freq='M').astype(str)), 'Long input date coverage mismatch'"
+      - name: Stage 1 - original baseline gate and random refit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python /tmp/csi500_research/retrain_long.py --source results/input --out results/stage1 --draws 999 2>&1 | tee results/stage1.log
+      - name: Stage 3 - all candidate long history checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python /tmp/csi500_research/validate_candidates.py --source results/input --out results/stage3 --table /tmp/csi500_research/candidates.csv 2>&1 | tee results/stage3.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CSI500-long-combined-results
+          path: results/
+          if-no-files-found: warn
