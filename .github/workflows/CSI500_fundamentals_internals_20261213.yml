@@ -1,0 +1,116 @@
+name: CSI500 fundamentals and market internals acquisition
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [market, members, earnings, industrial]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install akshare baostock pandas numpy requests
+      - name: Retrieve raw series and diagnostics
+        shell: bash
+        run: |
+          mkdir -p collected
+          base64 -d <<'CODE' > acquire_next.py
+          IiIiUmVtb3RlIGFjcXVpc2l0aW9uIG9ubHk6IGRvIG5vdCB0cmVhdCByZXR1cm5lZCBoaXN0b3JpY2FsIHNuYXBzaG90cyBhcyB2
+          YWxpZGF0ZWQgcG9pbnQtaW4tdGltZSBkYXRhLgpBbGwgZmFpbHVyZXMgcmVtYWluIGluIGRpYWdub3N0aWNzOyBuZXZlciBzdWJz
+          dGl0dXRlIHRvZGF5J3MgbWVtYmVycyBvciBpbnRlcnBvbGF0ZSBtaXNzaW5nIHNlcmllcy4KIiIiCmltcG9ydCBzeXMsdGltZSxq
+          c29uLGhhc2hsaWIsZGF0ZXRpbWUsdHJhY2ViYWNrLGlvCmZyb20gcGF0aGxpYiBpbXBvcnQgUGF0aAppbXBvcnQgcGFuZGFzIGFz
+          IHBkLCBudW1weSBhcyBucApPPVBhdGgoJ2NvbGxlY3RlZCcpO08ubWtkaXIoZXhpc3Rfb2s9VHJ1ZSk7bW9kZT1zeXMuYXJndlsx
+          XTtSPU8vbW9kZTtSLm1rZGlyKGV4aXN0X29rPVRydWUpCkVORD0nMjAyNi0xMS0zMCc7IFNUQVJUPScyMDEzLTAxLTAxJwpkZWYg
+          bG9nKG5hbWUsc3RhdHVzLCoqa3cpOgogd2l0aCAoUi8nbG9nLmpzb25sJykub3BlbignYScpIGFzIGY6Zi53cml0ZShqc29uLmR1
+          bXBzKGRpY3QobmFtZT1uYW1lLHN0YXR1cz1zdGF0dXMsKiprdyksZW5zdXJlX2FzY2lpPUZhbHNlLGRlZmF1bHQ9c3RyKSsnXG4n
+          KQogcHJpbnQobmFtZSxzdGF0dXMsa3csZmx1c2g9VHJ1ZSkKZGVmIHNhdmUobixhKToKIGlmIG5vdCBpc2luc3RhbmNlKGEscGQu
+          RGF0YUZyYW1lKSBvciBhLmVtcHR5OnJhaXNlIFZhbHVlRXJyb3IoJ2VtcHR5L25vbi10YWJ1bGFyIHJlc3BvbnNlJykKIGEudG9f
+          Y3N2KFIvKG4rJy5jc3YuZ3onKSxpbmRleD1GYWxzZSxjb21wcmVzc2lvbj0nZ3ppcCcpO2xvZyhuLCdkb3dubG9hZGVkJyxuPWxl
+          bihhKSxjb2x1bW5zPWxpc3QoYS5jb2x1bW5zKSkKZGVmIGF0dGVtcHQobixmbik6CiB0cnk6YT1mbigpO3NhdmUobixhKTtyZXR1
+          cm4gYQogZXhjZXB0IEV4Y2VwdGlvbiBhcyBlOmxvZyhuLCdmYWlsZWQnLGVycm9yPXJlcHIoZSkpO3JldHVybiBOb25lCmlmIG1v
+          ZGU9PSdtYXJrZXQnOgogaW1wb3J0IGFrc2hhcmUgYXMgYWsKICMgRml4ZWQgYnJvYWQgaW5kdXN0cnkgaW5kZXhlcywgTk9UIGNv
+          bnN0aXR1ZW50LWxldmVsIGJyZWFkdGguIFN0YXJ0IGFmdGVyIHRoZWlyIDIwMTEgcmVsZWFzZS4KIGZvciBjIGluIFsnMDAwOTA1
+          JywnMDAwMzAwJywnMDAwOTg1JywnMDAwOTg2JywnMDAwOTg3JywnMDAwOTg4JywnMDAwOTg5JywnMDAwOTkwJywnMDAwOTkxJywn
+          MDAwOTkzJywnMDAwOTk0J106CiAgZGVmIGdldChjPWMpOgogICBmbj1uZXh0KChnZXRhdHRyKGFrLGspIGZvciBrIGluIFsnaW5k
+          ZXhfemhfZGFpbHlfc2luYScsJ3N0b2NrX3poX2luZGV4X2RhaWx5J10gaWYgY2FsbGFibGUoZ2V0YXR0cihhayxrLE5vbmUpKSks
+          Tm9uZSkKICAgaWYgZm4gaXMgTm9uZTpyYWlzZSBSdW50aW1lRXJyb3IoJ1NpbmEgQVBJIGFic2VudCcpCiAgIGE9Zm4oc3ltYm9s
+          PSdzaCcrYyk7YXNzZXJ0IGxlbihhKT4wO3JldHVybiBhCiAgYT1hdHRlbXB0KGMrJ19zaW5hJyxnZXQpCiAgaWYgYSBpcyBOb25l
+          OmF0dGVtcHQoYysnX2VtJyxsYW1iZGEgYz1jOmFrLmluZGV4X3poX2hpc3RfZW0oc3ltYm9sPWMscGVyaW9kPSdkYWlseScsc3Rh
+          cnRfZGF0ZT0nMjAxMzAxMDEnLGVuZF9kYXRlPScyMDI2MTEzMCcpKQogIHRpbWUuc2xlZXAoLjUpCiAjIHdlZWtseSBtYWNybyBp
+          bnB1dHM6IHJldGFpbiBkYWlseSByYXcgb2JzZXJ2YXRpb25zIGZvciBwcm9wZXIgQ2hpbmEvVVMgY2FsZW5kYXIgYWdncmVnYXRp
+          b24gbGF0ZXIKIGZvciBuIGluIFsnYm9uZF96aF91c195aWVsZF9lbScsJ2JvbmRfemhfdXNfcmF0ZSddOgogIGlmIGNhbGxhYmxl
+          KGdldGF0dHIoYWssbixOb25lKSk6CiAgIGlmIGF0dGVtcHQoJ0NOX1VTX2RhaWx5X2JvbmQnLGxhbWJkYSBuPW46Z2V0YXR0cihh
+          ayxuKShzdGFydF9kYXRlPScyMDA2MDEwMScpKSBpcyBub3QgTm9uZTpicmVhawogaW1wb3J0IHJlcXVlc3RzCiBmb3IgcyBpbiBb
+          J0RFWENIVVMnLCdEVFdFWEJHUycsJ0RUV0VYQicsJ0RHUzInLCdER1M1JywnREdTMTAnXToKICBkZWYgZnJlZChzPXMpOgogICB6
+          PXJlcXVlc3RzLmdldCgnaHR0cHM6Ly9mcmVkLnN0bG91aXNmZWQub3JnL2dyYXBoL2ZyZWRncmFwaC5jc3YnLHBhcmFtcz17J2lk
+          JzpzLCdjb3NkJzonMjAwNi0wMS0wMScsJ2NvZWQnOkVORH0sdGltZW91dD0zMCk7ei5yYWlzZV9mb3Jfc3RhdHVzKCk7YT1wZC5y
+          ZWFkX2Nzdihpby5CeXRlc0lPKHouY29udGVudCkpO2Fzc2VydCBzIGluIGE7cmV0dXJuIGEKICBhdHRlbXB0KHMsZnJlZCkKZWxp
+          ZiBtb2RlPT0nbWVtYmVycyc6CiBpbXBvcnQgYmFvc3RvY2sgYXMgYnMKIGxnPWJzLmxvZ2luKCk7bG9nKCdsb2dpbicsbGcuZXJy
+          b3JfY29kZSxtZXNzYWdlPWxnLmVycm9yX21zZykKIGlmIGxnLmVycm9yX2NvZGUhPScwJzpzeXMuZXhpdCgwKQogdHJ5OgogICMg
+          YWN0dWFsIGNhbGVuZGFyIG1vbnRoIGVuZHMsIGhpc3RvcmljYWwgZGF0ZSBhcmd1bWVudDsgZG8gbm90IHVzZSBkZWZhdWx0L2xh
+          dGVzdC4KICBmb3IgZHQgaW4gcGQuZGF0ZV9yYW5nZSgnMjAxMy0wMS0zMScsRU5ELGZyZXE9J01FJyk6CiAgIGRhdGU9ZHQuc3Ry
+          ZnRpbWUoJyVZLSVtLSVkJykKICAgdHJ5OgogICAgcnM9YnMucXVlcnlfeno1MDBfc3RvY2tzKGRhdGU9ZGF0ZSk7YXNzZXJ0IHJz
+          LmVycm9yX2NvZGU9PScwJyxycy5lcnJvcl9tc2cKICAgIHJvd3M9W10KICAgIHdoaWxlIHJzLmVycm9yX2NvZGU9PScwJyBhbmQg
+          cnMubmV4dCgpOnJvd3MuYXBwZW5kKHJzLmdldF9yb3dfZGF0YSgpKQogICAgYXNzZXJ0IHJzLmVycm9yX2NvZGU9PScwJyxycy5l
+          cnJvcl9tc2cKICAgIGE9cGQuRGF0YUZyYW1lKHJvd3MsY29sdW1ucz1ycy5maWVsZHMpO2Fzc2VydCB7J3VwZGF0ZURhdGUnLCdj
+          b2RlJ308PXNldChhLmNvbHVtbnMpO2FbJ3JlcXVlc3RfZGF0ZSddPWRhdGUKICAgIHU9cGQudG9fZGF0ZXRpbWUoYS51cGRhdGVE
+          YXRlLGVycm9ycz0nY29lcmNlJyk7YXNzZXJ0IHUubm90bmEoKS5hbGwoKSBhbmQgKHU8PWR0KS5hbGwoKSwnZnV0dXJlL21pc3Np
+          bmcgdXBkYXRlRGF0ZSc7YXNzZXJ0IGEuY29kZS5udW5pcXVlKCk9PWxlbihhKT09NTAwLCdub3QgNTAwIGRpc3RpbmN0IG1lbWJl
+          cnMnCiAgICBzYXZlKCdtZW1iZXJzXycrZGF0ZSxhKQogICAgaWYgKGR0LXUubWluKCkpLmRheXM+MzU6bG9nKCdtZW1iZXJzXycr
+          ZGF0ZSwnc3RhbGVfd2FybmluZycsZWFybGllc3Q9c3RyKHUubWluKCkuZGF0ZSgpKSkKICAgZXhjZXB0IEV4Y2VwdGlvbiBhcyBl
+          OmxvZygnbWVtYmVyc18nK2RhdGUsJ2ZhaWxlZCcsZXJyb3I9cmVwcihlKSkKICBmcz1saXN0KFIuZ2xvYignbWVtYmVyc18qLmNz
+          di5neicpKQogIGlmIGZzOgogICBhPXBkLmNvbmNhdChbcGQucmVhZF9jc3YoZikgZm9yIGYgaW4gZnNdLGlnbm9yZV9pbmRleD1U
+          cnVlKTthLnRvX2NzdihSLydjb21iaW5lZC5jc3YuZ3onLGluZGV4PUZhbHNlLGNvbXByZXNzaW9uPSdnemlwJyk7Zz1hLmdyb3Vw
+          YnkoJ3JlcXVlc3RfZGF0ZScpLmNvZGUuYXBwbHkobGFtYmRhIHg6aGFzaGxpYi5zaGEyNTYoJ3wnLmpvaW4oc29ydGVkKHgpKS5l
+          bmNvZGUoKSkuaGV4ZGlnZXN0KCkpO2xvZygnc25hcHNob3RfYXVkaXQnLCdjb21wbGV0ZScsbW9udGhzPWxlbihnKSx1bmlxdWVf
+          c2V0cz1nLm51bmlxdWUoKSx1bmlvbl9jb2Rlcz1hLmNvZGUubnVuaXF1ZSgpLG5vdGU9J2hpc3RvcmljYWwgZGF0ZSBhbmQgdXBk
+          YXRlIGRhdGUgY2hlY2tzIGFyZSBub3QgaW5kZXBlbmRlbnQgdmVyaWZpY2F0aW9uIG9mIG1lbWJlcnNoaXAnKQogZmluYWxseTpi
+          cy5sb2dvdXQoKQplbGlmIG1vZGU9PSdlYXJuaW5ncyc6CiBpbXBvcnQgYWtzaGFyZSBhcyBhawogIyBFYWNoIHJhdyBxdWFydGVy
+          IGlzIHNlcGFyYXRlOyBwcmVzZXJ2ZSBhbm5vdW5jZW1lbnQtZGF0ZSBmaWVsZCBhbmQgbmV2ZXIgdXNlIHJlcG9ydHMgYmVmb3Jl
+          IGRpc2Nsb3N1cmUuCiAjIExhdGVzdC12aW50YWdlIHJlcG9ydHMgbWF5IGluY29ycG9yYXRlIHJlc3RhdGVtZW50czsgcG9pbnQt
+          aW4tdGltZSBhdWRpdGluZyByZXF1aXJlZC4KIGZvciBkdCBpbiBwZC5kYXRlX3JhbmdlKCcyMDEzLTAzLTMxJywnMjAyNi0wOS0z
+          MCcsZnJlcT0nUUUtREVDJyk6CiAgZGF0ZT1kdC5zdHJmdGltZSgnJVklbSVkJyk7YT1hdHRlbXB0KCdyZXBvcnRfJytkYXRlLGxh
+          bWJkYSBkYXRlPWRhdGU6YWsuc3RvY2tfeWpiYl9lbShkYXRlPWRhdGUpKTsKICBpZiBhIGlzIG5vdCBOb25lOmxvZygncmVwb3J0
+          XycrZGF0ZSwnc2NoZW1hJyxwdWJsaWNhdGlvbl9jb2x1bW5zPVtjIGZvciBjIGluIGEgaWYgJ+WFrOWRiicgaW4gYyBvciAn5oqr
+          6ZyyJyBpbiBjXSxwcm9maXRfY29sdW1ucz1bYyBmb3IgYyBpbiBhIGlmICflh4DliKnmtqYnIGluIGNdLHJvZV9jb2x1bW5zPVtj
+          IGZvciBjIGluIGEgaWYgJ+WHgOi1hOS6p+aUtuebiicgaW4gY10pCiAgdGltZS5zbGVlcCguNSkKZWxpZiBtb2RlPT0naW5kdXN0
+          cmlhbCc6CiBpbXBvcnQgYWtzaGFyZSBhcyBhawogIyBOQlMgY2hhbmdlZCBkaXJlY3RvcnkgdHJlZTsgcGF0aHMgYXJlIHByb2Jl
+          cywgbm90IHZlcmlmaWVkIGVuZHBvaW50cy4gUHJlc2VydmUgcmF3IHRhYmxlIGZvciBzY2hlbWEgcmV2aWV3LgogZm9yIGkscGF0
+          aCBpbiBlbnVtZXJhdGUoWyflt6XkuJogPiDop4TmqKHku6XkuIrlt6XkuJrkvIHkuJrkuLvopoHnu4/mtY7mjIfmoIcnLCflt6Xk
+          uJogPiDop4TmqKHku6XkuIrlt6XkuJrkvIHkuJrkuLvopoHnu4/mtY7mjIfmoIco5oyJ55m76K6w5rOo5YaM57G75Z6L5YiGKScs
+          J+W3peS4miA+IOW3peS4muS8geS4muS4u+imgee7j+a1juaMh+aghycsJ+W3peS4miA+IOinhOaooeS7peS4iuW3peS4muS8geS4
+          muS4u+imgei0ouWKoeaMh+aghyddKToKICBhPWF0dGVtcHQoJ25ic19wcm9iZV8nK3N0cihpKSxsYW1iZGEgcGF0aD1wYXRoOmFr
+          Lm1hY3JvX2NoaW5hX25ic19uYXRpb24oa2luZD0n5pyI5bqm5pWw5o2uJyxwYXRoPXBhdGgscGVyaW9kPSdMQVNUMjQwJykpCiAg
+          aWYgYSBpcyBub3QgTm9uZTpsb2coJ25ic19wcm9iZV8nK3N0cihpKSwncGF0aCcscGF0aD1wYXRoKQplbHNlOnJhaXNlIFZhbHVl
+          RXJyb3IobW9kZSkK
+          CODE
+          python -m py_compile acquire_next.py
+          timeout 32m python -u acquire_next.py ${{ matrix.part }} > collected/run.log 2>&1 || echo "Acquisition incomplete; inspect run.log" >> collected/run.log
+          python -c 'import pathlib,hashlib,json; r=pathlib.Path("collected"); (r/"sha256.json").write_text(json.dumps({str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest() for p in r.rglob("*") if p.is_file()},indent=2))'
+      - name: Preserve acquired files even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CSI500_internals_${{ matrix.part }}
+          path: collected/
+          if-no-files-found: warn
+  bundle:
+    needs: collect
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CSI500_internals_*
+          path: combined
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CSI500_fundamentals_internals_results
+          path: combined/
