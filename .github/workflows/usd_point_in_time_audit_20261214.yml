@@ -45,52 +45,19 @@ jobs:
 
           def get_text(url, params=None, delay=2.1):
               last = None
-              for attempt in range(4):
+              for attempt in range(3):
                   try:
-                      response = SESSION.get(url, params=params, timeout=60)
+                      response = SESSION.get(url, params=params, timeout=(20, 90))
                       response.raise_for_status()
                       text = response.text
                       time.sleep(delay)
                       return text
                   except Exception as exc:
                       last = exc
-                      if attempt == 3:
+                      if attempt == 2:
                           raise
-                      time.sleep(2 ** (attempt + 1))
+                      time.sleep(3 * (attempt + 1))
               raise last
-
-          def normalize_date(value):
-              value = str(value).strip()
-              if re.fullmatch(r"\d{8}", value):
-                  return f"{value[:4]}-{value[4:6]}-{value[6:8]}"
-              if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                  return value
-              return None
-
-          def get_vintage_dates(series_id):
-              url = f"https://alfred.stlouisfed.org/series/downloaddata?seid={series_id}"
-              html = get_text(url, delay=2.1)
-              soup = BeautifulSoup(html, "html.parser")
-              dates = set()
-              for option in soup.find_all("option"):
-                  for candidate in (option.get("value", ""), option.get_text(" ", strip=True)):
-                      d = normalize_date(candidate)
-                      if d:
-                          dates.add(d)
-                      else:
-                          match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", str(candidate))
-                          if match:
-                              dates.add(match.group(1))
-              if len(dates) < 5:
-                  raise RuntimeError(
-                      f"{series_id}: could not extract ALFRED vintage dates from download form; "
-                      f"found {len(dates)} dates. Page excerpt: {soup.get_text(' ', strip=True)[:1200]}"
-                  )
-              result = sorted(dates)
-              pd.DataFrame({"vintage_date": result}).to_csv(
-                  OUT / f"{series_id}_vintage_dates.csv", index=False
-              )
-              return result
 
           def chunks(values, n):
               for i in range(0, len(values), n):
@@ -132,7 +99,7 @@ jobs:
               matrix = pd.concat(frames, axis=1).sort_index()
               if matrix.columns.duplicated().any():
                   raise RuntimeError(f"{series_id}: duplicate vintage columns")
-              matrix.to_csv(OUT / f"{series_id}_vintage_matrix.csv")
+              matrix.to_csv(OUT / f"{series_id}_asof_snapshot_matrix.csv")
               return matrix
 
           def fetch_fred_current(series_id):
@@ -148,7 +115,7 @@ jobs:
               values = pd.Series(pd.to_numeric(frame[series_id], errors="coerce").to_numpy(), index=idx, name=series_id)
               return values
 
-          def summarize_revisions(series_id, matrix):
+          def summarize_snapshots(series_id, matrix):
               rows = []
               for obs_month, row in matrix.iterrows():
                   valid = row.dropna()
@@ -159,16 +126,16 @@ jobs:
                   rows.append({
                       "series_id": series_id,
                       "observation_month": str(obs_month),
-                      "first_observed_vintage": first_col.rsplit("_", 1)[-1],
-                      "last_observed_vintage": last_col.rsplit("_", 1)[-1],
-                      "first_observed_value": first_value,
-                      "latest_value": last_value,
-                      "distinct_values_across_vintages": int(valid.round(10).nunique()),
-                      "latest_minus_first": last_value - first_value,
-                      "latest_minus_first_pct": 100 * (last_value / first_value - 1) if first_value else np.nan,
+                      "first_sampled_asof_date": first_col.rsplit("_", 1)[-1],
+                      "last_sampled_asof_date": last_col.rsplit("_", 1)[-1],
+                      "first_sampled_value": first_value,
+                      "last_sampled_value": last_value,
+                      "distinct_values_across_sampled_snapshots": int(valid.round(10).nunique()),
+                      "last_minus_first_sampled": last_value - first_value,
+                      "last_minus_first_sampled_pct": 100 * (last_value / first_value - 1) if first_value else np.nan,
                   })
               out = pd.DataFrame(rows)
-              out.to_csv(OUT / f"{series_id}_observation_revision_detail.csv", index=False)
+              out.to_csv(OUT / f"{series_id}_observation_snapshot_detail.csv", index=False)
               return out
 
           def parse_g5_release(url):
@@ -198,26 +165,55 @@ jobs:
               }
 
           def main():
-              matrices, vintage_dates, current_series = {}, {}, {}
-              revision_tables = []
+              daily_path = ROOT / "raw" / "csi500_sina.csv"
+              expanded_path = ROOT / "expanded_input.csv"
+              if not daily_path.exists() or not expanded_path.exists():
+                  raise FileNotFoundError("Expected committed CSI500 source files are missing from the repository.")
+              daily = pd.read_csv(daily_path)
+              daily_dates = pd.DatetimeIndex(pd.to_datetime(daily["date"]).dropna().unique()).sort_values()
+              targets = pd.period_range("2014-04", "2026-11", freq="M")
+              execution_by_target = {}
+              for target in targets:
+                  execution_month = target - 1
+                  execution_dates = daily_dates[daily_dates.to_period("M") == execution_month]
+                  if len(execution_dates) == 0:
+                      raise RuntimeError(f"No CSI500 trading date found for execution month {execution_month}")
+                  execution_date = execution_dates.max()
+                  sid = "TWEXBMTH" if execution_date < pd.Timestamp("2019-02-04") else "TWEXBGSMTH"
+                  execution_by_target[target] = (execution_date, sid)
+
+              current_snapshot_date = pd.Timestamp.now(tz="UTC").date().isoformat()
+              old_dates = sorted(
+                  {dt.date().isoformat() for dt, sid in execution_by_target.values() if sid == "TWEXBMTH"}
+                  | {"2015-06-01", "2016-06-01", "2019-03-01", current_snapshot_date}
+              )
+              new_dates = sorted(
+                  {dt.date().isoformat() for dt, sid in execution_by_target.values() if sid == "TWEXBGSMTH"}
+                  | {"2019-03-01", "2026-03-02", current_snapshot_date}
+              )
+              vintage_dates = {"TWEXBMTH": old_dates, "TWEXBGSMTH": new_dates}
+
+              matrices, current_series = {}, {}
+              snapshot_tables = []
               current_checks = []
               for sid in SERIES:
-                  dates = get_vintage_dates(sid)
-                  vintage_dates[sid] = dates
+                  dates = vintage_dates[sid]
                   matrix = fetch_vintage_matrix(sid, dates)
                   matrices[sid] = matrix
-                  revision_tables.append(summarize_revisions(sid, matrix))
+                  snapshot_tables.append(summarize_snapshots(sid, matrix))
 
                   current = fetch_fred_current(sid)
                   current_series[sid] = current
-                  latest_col = matrix.columns[-1]
-                  latest = matrix[latest_col]
+                  current_col = f"{sid}_{current_snapshot_date.replace('-', '')}"
+                  if current_col not in matrix.columns:
+                      raise RuntimeError(f"{sid}: current as-of snapshot {current_snapshot_date} is missing")
+                  latest = matrix[current_col]
                   common = latest.index.intersection(current.index)
                   diff = (latest.reindex(common) - current.reindex(common)).dropna()
                   current_checks.append({
                       "series_id": sid,
-                      "latest_alfred_vintage": latest_col.rsplit("_", 1)[-1],
-                      "latest_alfred_observations": int(latest.notna().sum()),
+                      "latest_alfred_snapshot_asof": current_snapshot_date,
+                      "latest_snapshot_observations": int(latest.notna().sum()),
                       "fred_current_observations": int(current.notna().sum()),
                       "overlap_observations": int(len(diff)),
                       "max_abs_diff_vs_fred_current": float(diff.abs().max()) if len(diff) else np.nan,
@@ -225,8 +221,8 @@ jobs:
                       "exact_match_within_1e-8": bool((diff.abs() <= 1e-8).all()) if len(diff) else False,
                   })
 
-              pd.concat(revision_tables, ignore_index=True).to_csv(
-                  OUT / "all_observation_revision_detail.csv", index=False
+              pd.concat(snapshot_tables, ignore_index=True).to_csv(
+                  OUT / "all_observation_snapshot_detail.csv", index=False
               )
               pd.DataFrame(current_checks).to_csv(OUT / "fred_current_vs_alfred_latest.csv", index=False)
 
@@ -257,7 +253,7 @@ jobs:
                           cross.append({
                               "series_id": sid, "release_date": row["release_date"],
                               "observation_month": str(obs), "g5_value": g5_value,
-                              "alfred_vintage": None, "alfred_value": np.nan, "difference": np.nan
+                              "alfred_snapshot_asof": None, "alfred_value": np.nan, "difference": np.nan
                           })
                           continue
                       chosen = max(eligible)
@@ -266,7 +262,7 @@ jobs:
                       cross.append({
                           "series_id": sid, "release_date": row["release_date"],
                           "observation_month": str(obs), "g5_value": g5_value,
-                          "alfred_vintage": chosen, "alfred_value": alfred_value,
+                          "alfred_snapshot_asof": chosen, "alfred_value": alfred_value,
                           "difference": float(alfred_value - g5_value) if pd.notna(alfred_value) else np.nan
                       })
                   # Explicitly test the May 2015 value one year later, shown in the G.5 comparison column.
@@ -280,7 +276,7 @@ jobs:
                           "series_id": sid, "release_date": row["release_date"],
                           "observation_month": "2015-05 (year-ago comparator)",
                           "g5_value": row["old_goods_only_year_ago"],
-                          "alfred_vintage": chosen, "alfred_value": val,
+                          "alfred_snapshot_asof": chosen, "alfred_value": val,
                           "difference": float(val - row["old_goods_only_year_ago"]) if pd.notna(val) else np.nan
                       })
               pd.DataFrame(cross).to_csv(OUT / "g5_vs_alfred_asof_crosscheck.csv", index=False)
@@ -288,12 +284,6 @@ jobs:
               # Construct the historical feature matrix using the vintage actually available at each
               # prior-close execution date. Before 2019-02-04 the live definition was goods-only;
               # from 2019-02-04 onward the new broad goods-and-services index was available.
-              daily_path = ROOT / "raw" / "csi500_sina.csv"
-              expanded_path = ROOT / "expanded_input.csv"
-              if not daily_path.exists() or not expanded_path.exists():
-                  raise FileNotFoundError("Expected committed CSI500 source files are missing from the repository.")
-              daily = pd.read_csv(daily_path)
-              daily_dates = pd.DatetimeIndex(pd.to_datetime(daily["date"]).dropna().unique()).sort_values()
               expanded = pd.read_csv(expanded_path, index_col=0)
               expanded.index = pd.PeriodIndex(expanded.index.astype(str), freq="M")
               current_usd_logret = {
@@ -303,19 +293,11 @@ jobs:
               panel_rows, signal_rows, coverage_rows = [], [], []
               targets = pd.period_range("2014-04", "2026-11", freq="M")
               for target in targets:
-                  execution_month = target - 1
-                  execution_dates = daily_dates[daily_dates.to_period("M") == execution_month]
-                  if len(execution_dates) == 0:
-                      raise RuntimeError(f"No CSI500 trading date found for execution month {execution_month}")
-                  execution_date = execution_dates.max()
-                  sid = "TWEXBMTH" if execution_date < pd.Timestamp("2019-02-04") else "TWEXBGSMTH"
-                  eligible = [d for d in vintage_dates[sid] if pd.Timestamp(d) <= execution_date]
-                  if not eligible:
-                      raise RuntimeError(
-                          f"No ALFRED vintage for {sid} available by execution date {execution_date.date()}"
-                      )
-                  chosen = max(eligible)
+                  execution_date, sid = execution_by_target[target]
+                  chosen = execution_date.date().isoformat()
                   col = f"{sid}_{chosen.replace('-', '')}"
+                  if col not in matrices[sid].columns:
+                      raise RuntimeError(f"Missing requested ALFRED as-of snapshot {sid} {chosen}")
                   snapshot = matrices[sid][col].copy()
                   snapshot = pd.to_numeric(snapshot, errors="coerce")
                   pit_logret = 100 * np.log(snapshot.where(snapshot > 0)).diff()
@@ -333,7 +315,7 @@ jobs:
                       "execution_date": execution_date.date().isoformat(),
                       "signal_month": str(signal_month),
                       "source_series": sid,
-                      "vintage_date": chosen,
+                      "asof_snapshot_date": chosen,
                       "usd_logret_pit": signal_value,
                       "usd_logret_current_same_series": current_same_series,
                       "pit_minus_current_same_series_pp": signal_value - current_same_series if np.isfinite(current_same_series) else np.nan,
@@ -355,7 +337,7 @@ jobs:
                           "signal_month": str(signal_month),
                           "historical_signal_month": str(hist_month),
                           "source_series": sid,
-                          "vintage_date": chosen,
+                          "asof_snapshot_date": chosen,
                           "usd_logret_pit": float(pit_value) if pd.notna(pit_value) else np.nan,
                           "usd_logret_current_same_series": cur_same,
                           "pit_minus_current_same_series_pp": float(pit_value - cur_same) if pd.notna(pit_value) and np.isfinite(cur_same) else np.nan,
@@ -370,7 +352,7 @@ jobs:
                       "target_month": str(target),
                       "execution_date": execution_date.date().isoformat(),
                       "source_series": sid,
-                      "vintage_date": chosen,
+                      "asof_snapshot_date": chosen,
                       "history_rows": int(len(valid_history)),
                       "signal_month": str(signal_month),
                   })
@@ -416,7 +398,7 @@ jobs:
                   "- Feature month: target month minus two months.",
                   "- Before 2019-02-04: TWEXBMTH (goods-only broad dollar index).",
                   "- From 2019-02-04: TWEXBGSMTH (new broad goods-and-services index).",
-                  "- Each historical training observation is recomputed from the latest ALFRED vintage available on that target's execution date.",
+                  "- Each historical training observation is recomputed from the ALFRED as-of snapshot requested at that target's execution date.",
                   "",
                   "## Important limitation",
                   "- TWEXBMTH ALFRED vintages begin in March 2014. This workflow does not claim to reconstruct every 2007-2014 vintage.",
@@ -427,25 +409,25 @@ jobs:
                   f"- Targets: {comparison['strict_backtest_targets']}",
                   f"- Old-series targets: {comparison['old_series_targets']}",
                   f"- New-series targets: {comparison['new_series_targets']}",
-                  f"- Prediction-signal sign changes caused by vintage revisions (same series): {comparison['prediction_signal_vintage_sign_flips']}",
-                  f"- Mean absolute prediction-signal vintage revision: {comparison['prediction_signal_mean_abs_vintage_revision_pp']:.6f} percentage points.",
-                  f"- Maximum absolute prediction-signal vintage revision: {comparison['prediction_signal_max_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Prediction-signal sign changes caused by change across sampled as-of snapshotss (same series): {comparison['prediction_signal_vintage_sign_flips']}",
+                  f"- Mean absolute prediction-signal change across sampled as-of snapshots: {comparison['prediction_signal_mean_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Maximum absolute prediction-signal change across sampled as-of snapshots: {comparison['prediction_signal_max_abs_vintage_revision_pp']:.6f} percentage points.",
                   f"- Prediction-signal sign changes caused by methodology gap: {comparison['prediction_signal_methodology_sign_flips']}",
                   f"- Mean absolute methodology gap: {comparison['prediction_signal_mean_abs_methodology_gap_pp']:.6f} percentage points.",
                   f"- Maximum absolute methodology gap: {comparison['prediction_signal_max_abs_methodology_gap_pp']:.6f} percentage points.",
-                  f"- Historical training-feature sign changes caused by vintage revisions: {comparison['training_feature_vintage_sign_flips']}",
-                  f"- Mean absolute training-feature vintage revision: {comparison['training_feature_mean_abs_vintage_revision_pp']:.6f} percentage points.",
-                  f"- Maximum absolute training-feature vintage revision: {comparison['training_feature_max_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Historical training-feature sign changes caused by change across sampled as-of snapshotss: {comparison['training_feature_vintage_sign_flips']}",
+                  f"- Mean absolute training-feature change across sampled as-of snapshots: {comparison['training_feature_mean_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Maximum absolute training-feature change across sampled as-of snapshots: {comparison['training_feature_max_abs_vintage_revision_pp']:.6f} percentage points.",
                   f"- Old-method training rows: {comparison['old_method_training_rows']}; methodology sign flips versus new series: {comparison['old_method_sign_flips_vs_new']}.",
                   f"- Old-method mean/max absolute gap versus new series: {comparison['old_method_mean_abs_gap_vs_new_pp']:.6f} / {comparison['old_method_max_abs_gap_vs_new_pp']:.6f} percentage points.",
                   "",
                   "## Files",
-                  "- TWEXBMTH_vintage_matrix.csv / TWEXBGSMTH_vintage_matrix.csv: full retrieved vintage matrices.",
+                  "- TWEXBMTH_asof_snapshot_matrix.csv / TWEXBGSMTH_asof_snapshot_matrix.csv: sampled ALFRED as-of snapshot matrices.",
                   "- pit_usd_historical_feature_panel.csv: as-of historical feature values for every target-month fit.",
                   "- pit_usd_prediction_signal_comparison.csv: prediction-row feature comparison.",
-                  "- all_observation_revision_detail.csv: observation-level revision history.",
+                  "- all_observation_snapshot_detail.csv: observation-level changes across sampled decision-date snapshots.",
                   "- official_g5_release_crosschecks.csv and g5_vs_alfred_asof_crosscheck.csv: independent official-release checks.",
-                  "- fred_current_vs_alfred_latest.csv: latest ALFRED vintage versus current FRED comparison.",
+                  "- fred_current_vs_alfred_latest.csv: current-date ALFRED snapshot versus current FRED comparison.",
                   "",
                   "No strategy parameters or original research files were modified."
               ]
@@ -455,7 +437,7 @@ jobs:
                   "series": SERIES,
                   "start": START,
                   "end": END,
-                  "retrieval_method": "ALFRED public alfredgraph.csv vintage endpoint; vintage dates parsed from official ALFRED download forms",
+                  "retrieval_method": "ALFRED public alfredgraph.csv endpoint; arbitrary as-of snapshots at each prior-month CSI500 execution date, selected G.5 release dates, and the current snapshot",
                   "official_crosscheck": "Federal Reserve G.5 historical releases",
                   "created_utc": pd.Timestamp.utcnow().isoformat(),
                   "files": {}
