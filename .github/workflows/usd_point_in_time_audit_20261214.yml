@@ -1,0 +1,469 @@
+name: USD point-in-time vintage audit 2026-12-14
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - pit-audit-usd-20261214
+    paths:
+      - .github/workflows/usd_point_in_time_audit_20261214.yml
+permissions:
+  contents: write
+concurrency:
+  group: usd-pit-audit-20261214-\${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install audit dependencies
+        run: pip install pandas numpy requests beautifulsoup4
+      - name: Retrieve ALFRED vintages and construct as-of feature panel
+        run: |
+          mkdir -p research/usd_pit_audit_20261214
+          cat > run_usd_pit_audit.py <<'PYTHON_SCRIPT'
+          import io, re, json, time, hashlib
+          from pathlib import Path
+          import requests
+          import numpy as np
+          import pandas as pd
+          from bs4 import BeautifulSoup
+
+          ROOT = Path("research/historical_extension_2007_2026")
+          OUT = Path("research/usd_pit_audit_20261214")
+          OUT.mkdir(parents=True, exist_ok=True)
+          SERIES = ["TWEXBMTH", "TWEXBGSMTH"]
+          START, END = "2007-01-01", "2026-11-01"
+          SESSION = requests.Session()
+          SESSION.headers.update({
+              "User-Agent": "Mozilla/5.0 (compatible; USD-PIT-research-audit/1.0)"
+          })
+
+          def get_text(url, params=None, delay=2.1):
+              last = None
+              for attempt in range(4):
+                  try:
+                      response = SESSION.get(url, params=params, timeout=60)
+                      response.raise_for_status()
+                      text = response.text
+                      time.sleep(delay)
+                      return text
+                  except Exception as exc:
+                      last = exc
+                      if attempt == 3:
+                          raise
+                      time.sleep(2 ** (attempt + 1))
+              raise last
+
+          def normalize_date(value):
+              value = str(value).strip()
+              if re.fullmatch(r"\\d{8}", value):
+                  return f"{value[:4]}-{value[4:6]}-{value[6:8]}"
+              if re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", value):
+                  return value
+              return None
+
+          def get_vintage_dates(series_id):
+              url = f"https://alfred.stlouisfed.org/series/downloaddata?seid={series_id}"
+              html = get_text(url, delay=2.1)
+              soup = BeautifulSoup(html, "html.parser")
+              dates = set()
+              for option in soup.find_all("option"):
+                  for candidate in (option.get("value", ""), option.get_text(" ", strip=True)):
+                      d = normalize_date(candidate)
+                      if d:
+                          dates.add(d)
+                      else:
+                          match = re.search(r"\\b(20\\d{2}-\\d{2}-\\d{2})\\b", str(candidate))
+                          if match:
+                              dates.add(match.group(1))
+              if len(dates) < 5:
+                  raise RuntimeError(
+                      f"{series_id}: could not extract ALFRED vintage dates from download form; "
+                      f"found {len(dates)} dates. Page excerpt: {soup.get_text(' ', strip=True)[:1200]}"
+                  )
+              result = sorted(dates)
+              pd.DataFrame({"vintage_date": result}).to_csv(
+                  OUT / f"{series_id}_vintage_dates.csv", index=False
+              )
+              return result
+
+          def chunks(values, n):
+              for i in range(0, len(values), n):
+                  yield values[i:i+n]
+
+          def fetch_vintage_matrix(series_id, vintage_dates):
+              frames = []
+              for batch_no, batch in enumerate(chunks(vintage_dates, 10), start=1):
+                  params = {
+                      "id": ",".join([series_id] * len(batch)),
+                      "vintage_date": ",".join(batch),
+                      "cosd": START,
+                      "coed": END,
+                  }
+                  csv_text = get_text(
+                      "https://alfred.stlouisfed.org/graph/alfredgraph.csv",
+                      params=params,
+                      delay=2.1
+                  )
+                  frame = pd.read_csv(io.StringIO(csv_text))
+                  expected = [f"{series_id}_{d.replace('-', '')}" for d in batch]
+                  if not len(frame.columns) or frame.columns[0] != "observation_date":
+                      raise RuntimeError(
+                          f"{series_id} batch {batch_no}: unexpected first column {frame.columns.tolist()[:3]}"
+                      )
+                  if frame.columns[1:].tolist() != expected:
+                      raise RuntimeError(
+                          f"{series_id} batch {batch_no}: ALFRED header mismatch. "
+                          f"Expected {expected}; got {frame.columns[1:].tolist()}. "
+                          "Refusing to map vintages by position."
+                      )
+                  idx = pd.PeriodIndex(pd.to_datetime(frame["observation_date"]).dt.strftime("%Y-%m"), freq="M")
+                  frame = frame.drop(columns=["observation_date"])
+                  frame.index = idx
+                  frame.index.name = "observation_month"
+                  frame = frame.apply(pd.to_numeric, errors="coerce")
+                  frames.append(frame)
+                  print(f"{series_id}: downloaded vintage batch {batch_no}, {len(batch)} vintages")
+              matrix = pd.concat(frames, axis=1).sort_index()
+              if matrix.columns.duplicated().any():
+                  raise RuntimeError(f"{series_id}: duplicate vintage columns")
+              matrix.to_csv(OUT / f"{series_id}_vintage_matrix.csv")
+              return matrix
+
+          def fetch_fred_current(series_id):
+              text = get_text(
+                  "https://fred.stlouisfed.org/graph/fredgraph.csv",
+                  params={"id": series_id, "cosd": START, "coed": END},
+                  delay=1.2
+              )
+              frame = pd.read_csv(io.StringIO(text))
+              if frame.columns[0] != "observation_date" or series_id not in frame.columns:
+                  raise RuntimeError(f"{series_id}: unexpected FRED current CSV header {frame.columns.tolist()}")
+              idx = pd.PeriodIndex(pd.to_datetime(frame["observation_date"]).dt.strftime("%Y-%m"), freq="M")
+              values = pd.Series(pd.to_numeric(frame[series_id], errors="coerce").to_numpy(), index=idx, name=series_id)
+              return values
+
+          def summarize_revisions(series_id, matrix):
+              rows = []
+              for obs_month, row in matrix.iterrows():
+                  valid = row.dropna()
+                  if valid.empty:
+                      continue
+                  first_col, last_col = valid.index[0], valid.index[-1]
+                  first_value, last_value = float(valid.iloc[0]), float(valid.iloc[-1])
+                  rows.append({
+                      "series_id": series_id,
+                      "observation_month": str(obs_month),
+                      "first_observed_vintage": first_col.rsplit("_", 1)[-1],
+                      "last_observed_vintage": last_col.rsplit("_", 1)[-1],
+                      "first_observed_value": first_value,
+                      "latest_value": last_value,
+                      "distinct_values_across_vintages": int(valid.round(10).nunique()),
+                      "latest_minus_first": last_value - first_value,
+                      "latest_minus_first_pct": 100 * (last_value / first_value - 1) if first_value else np.nan,
+                  })
+              out = pd.DataFrame(rows)
+              out.to_csv(OUT / f"{series_id}_observation_revision_detail.csv", index=False)
+              return out
+
+          def parse_g5_release(url):
+              html = get_text(url, delay=1.0)
+              text = BeautifulSoup(html, "html.parser").get_text(" ", strip=True)
+              release = re.search(r"Release Date:\\s*([A-Za-z]+\\s+\\d{1,2},\\s+\\d{4})", text, re.I)
+              observation = re.search(
+                  r"table below shows the average rates of exchange in\\s+([A-Za-z]+)\\s+(\\d{4})",
+                  text, re.I
+              )
+              if not release or not observation:
+                  raise RuntimeError(f"Could not parse G.5 release date/observation month from {url}")
+              obs_period = pd.Period(f"{observation.group(1)} {observation.group(2)}", freq="M")
+              def row_values(pattern):
+                  match = re.search(pattern + r"\\s+([0-9]+(?:\\.[0-9]+)?(?:\\s+[0-9]+(?:\\.[0-9]+)?){0,3})", text, re.I)
+                  return [float(x) for x in re.findall(r"[0-9]+(?:\\.[0-9]+)?", match.group(1))] if match else []
+              old_vals = row_values(r"1\\)\\s*BROAD\\s+JAN97=100")
+              new_vals = row_values(r"1\\)\\s*BROAD\\s+JAN06=100")
+              return {
+                  "url": url,
+                  "release_date": pd.to_datetime(release.group(1)).date().isoformat(),
+                  "observation_month": str(obs_period),
+                  "old_goods_only_current": old_vals[0] if old_vals else np.nan,
+                  "old_goods_only_year_ago": old_vals[3] if len(old_vals) >= 4 else np.nan,
+                  "new_broad_current": new_vals[0] if new_vals else np.nan,
+                  "new_broad_year_ago": new_vals[3] if len(new_vals) >= 4 else np.nan,
+              }
+
+          def main():
+              matrices, vintage_dates = {}, {}
+              revision_tables = []
+              current_checks = []
+              for sid in SERIES:
+                  dates = get_vintage_dates(sid)
+                  vintage_dates[sid] = dates
+                  matrix = fetch_vintage_matrix(sid, dates)
+                  matrices[sid] = matrix
+                  revision_tables.append(summarize_revisions(sid, matrix))
+
+                  current = fetch_fred_current(sid)
+                  latest_col = matrix.columns[-1]
+                  latest = matrix[latest_col]
+                  common = latest.index.intersection(current.index)
+                  diff = (latest.reindex(common) - current.reindex(common)).dropna()
+                  current_checks.append({
+                      "series_id": sid,
+                      "latest_alfred_vintage": latest_col.rsplit("_", 1)[-1],
+                      "latest_alfred_observations": int(latest.notna().sum()),
+                      "fred_current_observations": int(current.notna().sum()),
+                      "overlap_observations": int(len(diff)),
+                      "max_abs_diff_vs_fred_current": float(diff.abs().max()) if len(diff) else np.nan,
+                      "mean_abs_diff_vs_fred_current": float(diff.abs().mean()) if len(diff) else np.nan,
+                      "exact_match_within_1e-8": bool((diff.abs() <= 1e-8).all()) if len(diff) else False,
+                  })
+
+              pd.concat(revision_tables, ignore_index=True).to_csv(
+                  OUT / "all_observation_revision_detail.csv", index=False
+              )
+              pd.DataFrame(current_checks).to_csv(OUT / "fred_current_vs_alfred_latest.csv", index=False)
+
+              g5_urls = [
+                  "https://www.federalreserve.gov/releases/g5/20150601/",
+                  "https://www.federalreserve.gov/releases/g5/20160601/",
+                  "https://www.federalreserve.gov/releases/g5/20190301/",
+                  "https://www.federalreserve.gov/releases/g5/20260302/",
+              ]
+              g5_rows = [parse_g5_release(url) for url in g5_urls]
+              g5 = pd.DataFrame(g5_rows)
+              g5.to_csv(OUT / "official_g5_release_crosschecks.csv", index=False)
+
+              # Map official G.5 report observations to the ALFRED snapshot available on each report date.
+              cross = []
+              for row in g5_rows:
+                  report_date = pd.Timestamp(row["release_date"])
+                  obs = pd.Period(row["observation_month"], freq="M")
+                  for sid, field in [
+                      ("TWEXBMTH", "old_goods_only_current"),
+                      ("TWEXBGSMTH", "new_broad_current"),
+                  ]:
+                      g5_value = row[field]
+                      if not np.isfinite(g5_value):
+                          continue
+                      eligible = [d for d in vintage_dates[sid] if pd.Timestamp(d) <= report_date]
+                      if not eligible:
+                          cross.append({
+                              "series_id": sid, "release_date": row["release_date"],
+                              "observation_month": str(obs), "g5_value": g5_value,
+                              "alfred_vintage": None, "alfred_value": np.nan, "difference": np.nan
+                          })
+                          continue
+                      chosen = max(eligible)
+                      col = f"{sid}_{chosen.replace('-', '')}"
+                      alfred_value = matrices[sid].loc[obs, col] if obs in matrices[sid].index else np.nan
+                      cross.append({
+                          "series_id": sid, "release_date": row["release_date"],
+                          "observation_month": str(obs), "g5_value": g5_value,
+                          "alfred_vintage": chosen, "alfred_value": alfred_value,
+                          "difference": float(alfred_value - g5_value) if pd.notna(alfred_value) else np.nan
+                      })
+                  # Explicitly test the May 2015 value one year later, shown in the G.5 comparison column.
+                  if row["observation_month"] == "2016-05" and np.isfinite(row["old_goods_only_year_ago"]):
+                      sid = "TWEXBMTH"
+                      eligible = [d for d in vintage_dates[sid] if pd.Timestamp(d) <= report_date]
+                      chosen = max(eligible) if eligible else None
+                      col = f"{sid}_{chosen.replace('-', '')}" if chosen else None
+                      val = matrices[sid].loc[pd.Period("2015-05", "M"), col] if col else np.nan
+                      cross.append({
+                          "series_id": sid, "release_date": row["release_date"],
+                          "observation_month": "2015-05 (year-ago comparator)",
+                          "g5_value": row["old_goods_only_year_ago"],
+                          "alfred_vintage": chosen, "alfred_value": val,
+                          "difference": float(val - row["old_goods_only_year_ago"]) if pd.notna(val) else np.nan
+                      })
+              pd.DataFrame(cross).to_csv(OUT / "g5_vs_alfred_asof_crosscheck.csv", index=False)
+
+              # Construct the historical feature matrix using the vintage actually available at each
+              # prior-close execution date. Before 2019-02-04 the live definition was goods-only;
+              # from 2019-02-04 onward the new broad goods-and-services index was available.
+              daily_path = ROOT / "raw" / "csi500_sina.csv"
+              expanded_path = ROOT / "expanded_input.csv"
+              if not daily_path.exists() or not expanded_path.exists():
+                  raise FileNotFoundError("Expected committed CSI500 source files are missing from the repository.")
+              daily = pd.read_csv(daily_path)
+              daily_dates = pd.DatetimeIndex(pd.to_datetime(daily["date"]).dropna().unique()).sort_values()
+              expanded = pd.read_csv(expanded_path, index_col=0)
+              expanded.index = pd.PeriodIndex(expanded.index.astype(str), freq="M")
+              current_usd_logret = 100 * np.log(pd.to_numeric(expanded["usd"], errors="coerce")).diff()
+
+              panel_rows, signal_rows, coverage_rows = [], [], []
+              targets = pd.period_range("2014-04", "2026-11", freq="M")
+              for target in targets:
+                  execution_month = target - 1
+                  execution_dates = daily_dates[daily_dates.to_period("M") == execution_month]
+                  if len(execution_dates) == 0:
+                      raise RuntimeError(f"No CSI500 trading date found for execution month {execution_month}")
+                  execution_date = execution_dates.max()
+                  sid = "TWEXBMTH" if execution_date < pd.Timestamp("2019-02-04") else "TWEXBGSMTH"
+                  eligible = [d for d in vintage_dates[sid] if pd.Timestamp(d) <= execution_date]
+                  if not eligible:
+                      raise RuntimeError(
+                          f"No ALFRED vintage for {sid} available by execution date {execution_date.date()}"
+                      )
+                  chosen = max(eligible)
+                  col = f"{sid}_{chosen.replace('-', '')}"
+                  snapshot = matrices[sid][col].copy()
+                  snapshot = pd.to_numeric(snapshot, errors="coerce")
+                  pit_logret = 100 * np.log(snapshot.where(snapshot > 0)).diff()
+                  signal_month = target - 2
+                  if signal_month not in pit_logret.index or pd.isna(pit_logret.loc[signal_month]):
+                      raise RuntimeError(
+                          f"Missing PIT USD signal for target={target}, signal={signal_month}, "
+                          f"asof={execution_date.date()}, series={sid}, vintage={chosen}"
+                      )
+                  signal_value = float(pit_logret.loc[signal_month])
+                  current_value = float(current_usd_logret.get(signal_month, np.nan))
+                  signal_rows.append({
+                      "target_month": str(target),
+                      "execution_date": execution_date.date().isoformat(),
+                      "signal_month": str(signal_month),
+                      "source_series": sid,
+                      "vintage_date": chosen,
+                      "usd_logret_pit": signal_value,
+                      "usd_logret_current_new_series": current_value,
+                      "pit_minus_current_pp": signal_value - current_value if np.isfinite(current_value) else np.nan,
+                      "signal_sign_changed": bool(np.sign(signal_value) != np.sign(current_value)) if np.isfinite(current_value) else None,
+                  })
+                  valid_history = pit_logret.loc[
+                      (pit_logret.index >= pd.Period("2007-02", "M")) &
+                      (pit_logret.index <= signal_month)
+                  ]
+                  for hist_month, pit_value in valid_history.items():
+                      cur_value = float(current_usd_logret.get(hist_month, np.nan))
+                      panel_rows.append({
+                          "target_month": str(target),
+                          "execution_date": execution_date.date().isoformat(),
+                          "signal_month": str(signal_month),
+                          "historical_signal_month": str(hist_month),
+                          "source_series": sid,
+                          "vintage_date": chosen,
+                          "usd_logret_pit": float(pit_value) if pd.notna(pit_value) else np.nan,
+                          "usd_logret_current_new_series": cur_value,
+                          "pit_minus_current_pp": float(pit_value - cur_value) if pd.notna(pit_value) and np.isfinite(cur_value) else np.nan,
+                          "is_training_observation": bool(hist_month <= signal_month - 2),
+                          "is_prediction_signal": bool(hist_month == signal_month),
+                      })
+                  coverage_rows.append({
+                      "target_month": str(target),
+                      "execution_date": execution_date.date().isoformat(),
+                      "source_series": sid,
+                      "vintage_date": chosen,
+                      "history_rows": int(len(valid_history)),
+                      "signal_month": str(signal_month),
+                  })
+
+              panel = pd.DataFrame(panel_rows)
+              signals = pd.DataFrame(signal_rows)
+              panel.to_csv(OUT / "pit_usd_historical_feature_panel.csv", index=False)
+              signals.to_csv(OUT / "pit_usd_prediction_signal_comparison.csv", index=False)
+              pd.DataFrame(coverage_rows).to_csv(OUT / "pit_usd_monthly_vintage_coverage.csv", index=False)
+
+              train = panel[panel["is_training_observation"]]
+              comparison = {
+                  "strict_backtest_targets": int(len(signals)),
+                  "first_target_month": str(targets[0]),
+                  "last_target_month": str(targets[-1]),
+                  "old_series_targets": int((signals["source_series"] == "TWEXBMTH").sum()),
+                  "new_series_targets": int((signals["source_series"] == "TWEXBGSMTH").sum()),
+                  "prediction_signal_sign_flips_vs_current_new_series": int(signals["signal_sign_changed"].fillna(False).sum()),
+                  "prediction_signal_mean_abs_diff_pp": float(signals["pit_minus_current_pp"].abs().mean()),
+                  "prediction_signal_max_abs_diff_pp": float(signals["pit_minus_current_pp"].abs().max()),
+                  "training_feature_rows": int(len(train)),
+                  "training_feature_sign_flips_vs_current_new_series": int(
+                      (np.sign(train["usd_logret_pit"]) != np.sign(train["usd_logret_current_new_series"])).sum()
+                  ),
+                  "training_feature_mean_abs_diff_pp": float(train["pit_minus_current_pp"].abs().mean()),
+                  "training_feature_max_abs_diff_pp": float(train["pit_minus_current_pp"].abs().max()),
+                  "note": "USD-only PIT panel. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
+              }
+              (OUT / "audit_summary.json").write_text(json.dumps(comparison, indent=2), encoding="utf-8")
+
+              report = [
+                  "# USD Point-in-Time Audit",
+                  "",
+                  "## Scope",
+                  f"- Strict target months: {targets[0]} to {targets[-1]} ({len(targets)} monthly targets).",
+                  "- Execution date: last CSI500 trading day of the month immediately before the target month (prior-close convention).",
+                  "- Feature month: target month minus two months.",
+                  "- Before 2019-02-04: TWEXBMTH (goods-only broad dollar index).",
+                  "- From 2019-02-04: TWEXBGSMTH (new broad goods-and-services index).",
+                  "- Each historical training observation is recomputed from the latest ALFRED vintage available on that target's execution date.",
+                  "",
+                  "## Important limitation",
+                  "- TWEXBMTH ALFRED vintages begin in March 2014. This workflow does not claim to reconstruct every 2007-2014 vintage.",
+                  "- The strict comparison therefore starts in April 2014. Earlier history remains a non-PIT extension until an independently documented vintage archive is found.",
+                  "- This is a USD-only PIT reconstruction. FX and yield-spread inputs have not yet been converted to historical vintages.",
+                  "",
+                  "## Results",
+                  f"- Targets: {comparison['strict_backtest_targets']}",
+                  f"- Old-series targets: {comparison['old_series_targets']}",
+                  f"- New-series targets: {comparison['new_series_targets']}",
+                  f"- Prediction-signal sign changes versus current new-series input: {comparison['prediction_signal_sign_flips_vs_current_new_series']}",
+                  f"- Mean absolute prediction-signal feature difference: {comparison['prediction_signal_mean_abs_diff_pp']:.6f} percentage points.",
+                  f"- Maximum absolute prediction-signal feature difference: {comparison['prediction_signal_max_abs_diff_pp']:.6f} percentage points.",
+                  f"- Historical training-feature sign changes versus current new-series input: {comparison['training_feature_sign_flips_vs_current_new_series']}",
+                  f"- Mean absolute training-feature difference: {comparison['training_feature_mean_abs_diff_pp']:.6f} percentage points.",
+                  f"- Maximum absolute training-feature difference: {comparison['training_feature_max_abs_diff_pp']:.6f} percentage points.",
+                  "",
+                  "## Files",
+                  "- TWEXBMTH_vintage_matrix.csv / TWEXBGSMTH_vintage_matrix.csv: full retrieved vintage matrices.",
+                  "- pit_usd_historical_feature_panel.csv: as-of historical feature values for every target-month fit.",
+                  "- pit_usd_prediction_signal_comparison.csv: prediction-row feature comparison.",
+                  "- all_observation_revision_detail.csv: observation-level revision history.",
+                  "- official_g5_release_crosschecks.csv and g5_vs_alfred_asof_crosscheck.csv: independent official-release checks.",
+                  "- fred_current_vs_alfred_latest.csv: latest ALFRED vintage versus current FRED comparison.",
+                  "",
+                  "No strategy parameters or original research files were modified."
+              ]
+              (OUT / "README.md").write_text("\\n".join(report) + "\\n", encoding="utf-8")
+
+              manifest = {
+                  "series": SERIES,
+                  "start": START,
+                  "end": END,
+                  "retrieval_method": "ALFRED public alfredgraph.csv vintage endpoint; vintage dates parsed from official ALFRED download forms",
+                  "official_crosscheck": "Federal Reserve G.5 historical releases",
+                  "created_utc": pd.Timestamp.utcnow().isoformat(),
+                  "files": {}
+              }
+              for f in sorted(OUT.glob("*")):
+                  if f.is_file() and f.name != "manifest.json":
+                      manifest["files"][f.name] = {
+                          "bytes": f.stat().st_size,
+                          "sha256": hashlib.sha256(f.read_bytes()).hexdigest()
+                      }
+              (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+              print(json.dumps(comparison, indent=2))
+
+          if __name__ == "__main__":
+              main()
+          PYTHON_SCRIPT
+          python run_usd_pit_audit.py
+      - name: Upload USD PIT audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: USD-PIT-audit-20261214
+          path: research/usd_pit_audit_20261214/
+          if-no-files-found: warn
+      - name: Commit verified audit output to research branch
+        if: success()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research/usd_pit_audit_20261214/
+          if ! git diff --cached --quiet; then
+            git commit -m 'Add USD point-in-time vintage audit and feature panel'
+            git push
+          fi
