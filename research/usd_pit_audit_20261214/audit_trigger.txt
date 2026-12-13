@@ -1,3 +1,5 @@
 Run the USD PIT audit using the latest workflow revision. This is an execution trigger, not research data.
 
 Rerun after replacing the remaining FRED graph CSV request with the authenticated FRED observations API. Trigger revision 2.
+
+Rerun revision 3: compare official G.5 release values with before/after sampled ALFRED vintages and add 2019-03-29 old-series snapshot.
