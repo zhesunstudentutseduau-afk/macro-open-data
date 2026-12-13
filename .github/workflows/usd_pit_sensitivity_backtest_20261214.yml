@@ -5,7 +5,9 @@ on:
     branches:
       - pit-audit-usd-20261214
     paths:
-      - research/usd_pit_audit_20261214/**
+      - research/usd_pit_audit_20261214/pit_usd_historical_feature_panel.csv
+      - research/usd_pit_audit_20261214/fred_current_vs_alfred_latest.csv
+      - research/usd_pit_audit_20261214/backtest_trigger.txt
 permissions:
   contents: write
 concurrency:
