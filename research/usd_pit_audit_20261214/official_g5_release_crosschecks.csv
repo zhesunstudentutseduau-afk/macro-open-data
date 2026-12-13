@@ -1,0 +1,5 @@
+url,release_date,observation_month,old_goods_only_current,old_goods_only_year_ago,new_broad_current,new_broad_year_ago
+https://www.federalreserve.gov/releases/g5/20150601/,2015-06-01,2015-05,114.2279,102.2273,,
+https://www.federalreserve.gov/releases/g5/20160601/,2016-06-01,2016-05,120.7668,114.1961,,
+https://www.federalreserve.gov/releases/g5/20190301/,2019-03-01,2019-02,126.8192,117.5502,114.4205,107.6396
+https://www.federalreserve.gov/releases/g5/20260302/,2026-03-02,2026-02,,,117.906,127.8758

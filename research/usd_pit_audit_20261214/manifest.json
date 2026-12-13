@@ -1,0 +1,69 @@
+{
+  "series": [
+    "TWEXBMTH",
+    "TWEXBGSMTH"
+  ],
+  "start": "2007-01-01",
+  "end": "2026-11-01",
+  "retrieval_method": "FRED API v1 fred/series/observations with output_type=2 and vintage_dates; ALFRED as-of snapshots at each prior-month CSI500 execution date, selected G.5 release dates, and the current snapshot",
+  "official_crosscheck": "Federal Reserve G.5 historical releases",
+  "created_utc": "2026-12-13T21:47:20.487788+00:00",
+  "files": {
+    "README.md": {
+      "bytes": 3074,
+      "sha256": "6fb5d3c424a24c9cfab9e1e2aa6c83d6d31ce883a6fc2aeb47500fa0bb695f4e"
+    },
+    "TWEXBGSMTH_asof_snapshot_matrix.csv": {
+      "bytes": 162188,
+      "sha256": "062d26f7c5fbe7aa05cdbfdcbb3a7c56312a28cf64b43d31a35bfe1cddee8d40"
+    },
+    "TWEXBGSMTH_observation_snapshot_detail.csv": {
+      "bytes": 23249,
+      "sha256": "9339a2a7c424af04f2250456e5e5078716ed806a9576ffccead4941e47f52e23"
+    },
+    "TWEXBMTH_asof_snapshot_matrix.csv": {
+      "bytes": 69322,
+      "sha256": "b8195bead61a4ab92cb08ee2c9abb3e4e32bbcf17643fdb35cb1293fb304f34d"
+    },
+    "TWEXBMTH_observation_snapshot_detail.csv": {
+      "bytes": 14809,
+      "sha256": "1496e68ba8689b2be8a295aa1d8b9ef86fff9c8e8c5b364ebdfa68b59c02e7e5"
+    },
+    "all_observation_snapshot_detail.csv": {
+      "bytes": 37849,
+      "sha256": "b29658f1121136e3851b289f7abafd16bb4a6bf00ee10d64156499f5ab5a5ad7"
+    },
+    "audit_summary.json": {
+      "bytes": 1268,
+      "sha256": "ec7eadf162ca501043db84ce5cebb75e9905e357c12f3b82eaef9ae559544ad5"
+    },
+    "audit_trigger.txt": {
+      "bytes": 233,
+      "sha256": "ca9e0dc112e67cda9cdcda1d6802f3031f66b43aed9149643b499397b6d0d87f"
+    },
+    "fred_current_vs_alfred_latest.csv": {
+      "bytes": 289,
+      "sha256": "d7008d139a505521fd9d60fad3f2ce64970ea148829667068aa8d1804f3b828f"
+    },
+    "g5_vs_alfred_asof_crosscheck.csv": {
+      "bytes": 480,
+      "sha256": "7810c90befd3bd644e05a310f1539c8cf73e0bcdd0a151947f6a5c5f10199d80"
+    },
+    "official_g5_release_crosschecks.csv": {
+      "bytes": 502,
+      "sha256": "4de1c43918843d6a8ac3a0e94bbcb5183e0ca93512200ca19426ee04f6bf5ac7"
+    },
+    "pit_usd_historical_feature_panel.csv": {
+      "bytes": 3948815,
+      "sha256": "6c2d00177ae2c6d11af133295872e3ee85f7ecc079297ace898a7b700768ad3d"
+    },
+    "pit_usd_monthly_vintage_coverage.csv": {
+      "bytes": 8008,
+      "sha256": "591c55a1cff5dde1c40e34aaf985cae2132a1d6312c20b7d7cdd6dd8857fd935"
+    },
+    "pit_usd_prediction_signal_comparison.csv": {
+      "bytes": 22934,
+      "sha256": "f5b2f8f551bb176c3335ed80bf36a5f89e30ea9c4fe3867200a354de74c16fe6"
+    }
+  }
+}

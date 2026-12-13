@@ -1,0 +1,3 @@
+series_id,latest_alfred_snapshot_asof,latest_snapshot_observations,fred_current_observations,overlap_observations,max_abs_diff_vs_fred_current,mean_abs_diff_vs_fred_current,exact_match_within_1e-8
+TWEXBMTH,2026-12-13,156,156,156,0.0,0.0,True
+TWEXBGSMTH,2026-12-13,239,239,239,0.0,0.0,True

@@ -1,0 +1,22 @@
+{
+  "strict_backtest_targets": 152,
+  "first_target_month": "2014-04",
+  "last_target_month": "2026-11",
+  "old_series_targets": 60,
+  "new_series_targets": 92,
+  "prediction_signal_snapshot_sign_flips": 0,
+  "prediction_signal_mean_abs_snapshot_change_pp": 0.031018775993314252,
+  "prediction_signal_max_abs_snapshot_change_pp": 0.8981048526621294,
+  "prediction_signal_methodology_sign_flips": 2,
+  "prediction_signal_mean_abs_methodology_gap_pp": 0.03667389262383034,
+  "prediction_signal_max_abs_methodology_gap_pp": 0.9582394376443482,
+  "training_feature_rows": 24092,
+  "training_feature_snapshot_sign_flips": 6,
+  "training_feature_mean_abs_snapshot_change_pp": 0.005771693221267488,
+  "training_feature_max_abs_snapshot_change_pp": 0.1731143926861911,
+  "old_method_training_rows": 6750,
+  "old_method_mean_abs_gap_vs_new_pp": 0.08599500763612175,
+  "old_method_max_abs_gap_vs_new_pp": 0.9582394376443482,
+  "old_method_sign_flips_vs_new": 78,
+  "note": "USD-only PIT panel. Vintage revisions are compared within the same series. The separate methodology gap compares the old goods-only series with the current new goods-and-services series. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
+}
