@@ -223,7 +223,7 @@ jobs:
                       "target_month": str(target),
                       "signal_month": str(signal_month),
                       "source_series": sr["source_series"],
-                      "vintage_date": sr["vintage_date"],
+                      "asof_snapshot_date": sr["asof_snapshot_date"],
                       "pit_usd_logret": float(sr["usd_logret_pit"]),
                       "current_same_series_usd_logret": float(sr["usd_logret_current_same_series"]),
                       "current_new_series_usd_logret": float(sr["usd_logret_current_new_series"]),
