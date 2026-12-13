@@ -1,0 +1,358 @@
+name: CSI500 financial statements and disclosure dates 08
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        part: [r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, d0, d1, d2]
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install AKShare
+        run: |
+          mkdir -p data
+          python -m pip install --disable-pip-version-check akshare
+          python -m pip freeze > data/packages.txt
+      - name: Load codes.txt part 1
+        shell: bash
+        run: |
+          cat >codes.txt.b64 <<'BASE64'
+          c2guNjAwMDA0CnNoLjYwMDAwNgpzaC42MDAwMDcKc2guNjAwMDA4CnNoLjYwMDAxNwpzaC42MDAwMjEKc2guNjAwMDIyCnNoLjYwMDAyNgpzaC
+          42MDAwMjcKc2guNjAwMDMyCnNoLjYwMDAzNwpzaC42MDAwMzgKc2guNjAwMDM5CnNoLjYwMDA1MwpzaC42MDAwNTQKc2guNjAwMDU2CnNoLjYw
+          MDA1OApzaC42MDAwNTkKc2guNjAwMDYwCnNoLjYwMDA2MgpzaC42MDAwNjMKc2guNjAwMDY0CnNoLjYwMDA2NgpzaC42MDAwNjcKc2guNjAwMD
+          Y4CnNoLjYwMDA2OQpzaC42MDAwNzIKc2guNjAwMDczCnNoLjYwMDA3NApzaC42MDAwNzUKc2guNjAwMDc4CnNoLjYwMDA3OQpzaC42MDAwODYK
+          c2guNjAwMDg4CnNoLjYwMDA4OQpzaC42MDAwOTQKc2guNjAwMDk1CnNoLjYwMDA5NgpzaC42MDAwOTgKc2guNjAwMTAwCnNoLjYwMDEwMwpzaC
+          42MDAxMDUKc2guNjAwMTA2CnNoLjYwMDEwOApzaC42MDAxMDkKc2guNjAwMTEwCnNoLjYwMDExMgpzaC42MDAxMTcKc2guNjAwMTE4CnNoLjYw
+          MDEyMApzaC42MDAxMjEKc2guNjAwMTIyCnNoLjYwMDEyNQpzaC42MDAxMjYKc2guNjAwMTI5CnNoLjYwMDEzMQpzaC42MDAxMzIKc2guNjAwMT
+          M4CnNoLjYwMDEzOQpzaC42MDAxNDEKc2guNjAwMTQzCnNoLjYwMDE1MApzaC42MDAxNTEKc2guNjAwMTUzCnNoLjYwMDE1NQpzaC42MDAxNTcK
+          c2guNjAwMTU4CnNoLjYwMDE2MApzaC42MDAxNjEKc2guNjAwMTYyCnNoLjYwMDE2MwpzaC42MDAxNjYKc2guNjAwMTY3CnNoLjYwMDE2OQpzaC
+          42MDAxNzAKc2guNjAwMTcxCnNoLjYwMDE3NQpzaC42MDAxNzYKc2guNjAwMTc3CnNoLjYwMDE3OQpzaC42MDAxODAKc2guNjAwMTgzCnNoLjYw
+          MDE4NApzaC42MDAxODcKc2guNjAwMTg4CnNoLjYwMDE5NQpzaC42MDAxOTcKc2guNjAwMTk4CnNoLjYwMDE5OQpzaC42MDAyMDAKc2guNjAwMj
+          AxCnNoLjYwMDIwOApzaC42MDAyMTAKc2guNjAwMjE2CnNoLjYwMDIxOQpzaC42MDAyMjAKc2guNjAwMjIzCnNoLjYwMDIyNgpzaC42MDAyMjcK
+          c2guNjAwMjMxCnNoLjYwMDIzMwpzaC42MDAyMzYKc2guNjAwMjM5CnNoLjYwMDI0MApzaC42MDAyNDYKc2guNjAwMjUxCnNoLjYwMDI1NgpzaC
+          42MDAyNTgKc2guNjAwMjU5CnNoLjYwMDI2MApzaC42MDAyNjEKc2guNjAwMjY2CnNoLjYwMDI2NwpzaC42MDAyNjgKc2guNjAwMjY5CnNoLjYw
+          MDI3MApzaC42MDAyNzEKc2guNjAwMjczCnNoLjYwMDI3NwpzaC42MDAyODAKc2guNjAwMjgyCnNoLjYwMDI4NApzaC42MDAyODcKc2guNjAwMj
+          g5CnNoLjYwMDI5MApzaC42MDAyOTEKc2guNjAwMjkyCnNoLjYwMDI5NQpzaC42MDAyOTcKc2guNjAwMjk4CnNoLjYwMDI5OQpzaC42MDAzMDAK
+          c2guNjAwMzA3CnNoLjYwMDMwOApzaC42MDAzMTEKc2guNjAwMzEyCnNoLjYwMDMxNQpzaC42MDAzMTYKc2guNjAwMzE3CnNoLjYwMDMyMApzaC
+          42MDAzMjIKc2guNjAwMzI1CnNoLjYwMDMyNgpzaC42MDAzMjgKc2guNjAwMzI5CnNoLjYwMDMzMApzaC42MDAzMzIKc2guNjAwMzMzCnNoLjYw
+          MDMzNQpzaC42MDAzMzcKc2guNjAwMzM4CnNoLjYwMDMzOQpzaC42MDAzNDYKc2guNjAwMzQ4CnNoLjYwMDM1MApzaC42MDAzNTEKc2guNjAwMz
+          UyCnNoLjYwMDM2MQpzaC42MDAzNjMKc2guNjAwMzY2CnNoLjYwMDM2OQpzaC42MDAzNzIKc2guNjAwMzczCnNoLjYwMDM3NgpzaC42MDAzNzcK
+          c2guNjAwMzc4CnNoLjYwMDM4MApzaC42MDAzODYKc2guNjAwMzg3CnNoLjYwMDM4OApzaC42MDAzODkKc2guNjAwMzkwCnNoLjYwMDM5MgpzaC
+          42MDAzOTMKc2guNjAwMzk1CnNoLjYwMDM5NwpzaC42MDAzOTgKc2guNjAwMzk5CnNoLjYwMDQwMQpzaC42MDA0MDMKc2guNjAwNDA4CnNoLjYw
+          MDQwOQpzaC42MDA0MTAKc2guNjAwNDE1CnNoLjYwMDQxNgpzaC42MDA0MTgKc2guNjAwNDIyCnNoLjYwMDQyNQpzaC42MDA0MjYKc2guNjAwND
+          I4CnNoLjYwMDQyOQpzaC42MDA0MzIKc2guNjAwNDMzCnNoLjYwMDQzNQpzaC42MDA0MzYKc2guNjAwNDM4CnNoLjYwMDQzOQpzaC42MDA0NDYK
+          c2guNjAwNDQ5CnNoLjYwMDQ1NgpzaC42MDA0NTgKc2guNjAwNDYwCnNoLjYwMDQ2NgpzaC42MDA0NjcKc2guNjAwNDY4CnNoLjYwMDQ2OQpzaC
+          42MDA0NzAKc2guNjAwNDc1CnNoLjYwMDQ3OApzaC42MDA0NzkKc2guNjAwNDgwCnNoLjYwMDQ4MQpzaC42MDA0ODIKc2guNjAwNDgzCnNoLjYw
+          MDQ4NgpzaC42MDA0ODcKc2guNjAwNDg4CnNoLjYwMDQ4OQpzaC42MDA0OTAKc2guNjAwNDkxCnNoLjYwMDQ5NgpzaC42MDA0OTcKc2guNjAwND
+          k4CnNoLjYwMDQ5OQpzaC42MDA1MDAKc2guNjAwNTAxCnNoLjYwMDUwMwpzaC42MDA1MDcKc2guNjAwNTA4CnNoLjYwMDUwOQpzaC42MDA1MTAK
+          c2guNjAwNTExCnNoLjYwMDUxNQpzaC42MDA1MTYKc2guNjAwNTE3CnNoLjYwMDUyMQpzaC42MDA1MjIKc2guNjAwNTIzCnNoLjYwMDUyNQpzaC
+          42MDA1MjgKc2guNjAwNTI5CnNoLjYwMDUzMQpzaC42MDA1MzMKc2guNjAwNTM1CnNoLjYwMDUzNgpzaC42MDA1MzcKc2guNjAwNTQ1CnNoLjYw
+          MDU0NgpzaC42MDA1NDkKc2guNjAwNTUxCnNoLjYwMDU1NgpzaC42MDA1NTcKc2guNjAwNTYyCnNoLjYwMDU2MwpzaC42MDA1NjUKc2guNjAwNT
+          Y2CnNoLjYwMDU2NwpzaC42MDA1NzAKc2guNjAwNTcyCnNoLjYwMDU3NQpzaC42MDA1NzgKc2guNjAwNTgwCnNoLjYwMDU4MQpzaC42MDA1ODIK
+          c2guNjAwNTgzCnNoLjYwMDU4NApzaC42MDA1ODYKc2guNjAwNTg3CnNoLjYwMDU4OQpzaC42MDA1OTAKc2guNjAwNTk0CnNoLjYwMDU5NQpzaC
+          42MDA1OTYKc2guNjAwNTk3CnNoLjYwMDU5OApzaC42MDA2MDAKc2guNjAwNjAxCnNoLjYwMDYwMgpzaC42MDA2MDYKc2guNjAwNjExCnNoLjYw
+          MDYxMgpzaC42MDA2MTQKc2guNjAwNjE2CnNoLjYwMDYxNwpzaC42MDA2MTgKc2guNjAwNjIyCnNoLjYwMDYyMwpzaC42MDA2MjgKc2guNjAwNj
+          MzCnNoLjYwMDYzNQpzaC42MDA2MzYKc2guNjAwNjM3CnNoLjYwMDYzOQpzaC42MDA2NDAKc2guNjAwNjQxCnNoLjYwMDY0MgpzaC42MDA2NDMK
+          c2guNjAwNjQ0CnNoLjYwMDY0NQpzaC42MDA2NDgKc2guNjAwNjQ5CnNoLjYwMDY1MQpzaC42MDA2NTQKc2guNjAwNjU1CnNoLjYwMDY1NwpzaC
+          42MDA2NjIKc2guNjAwNjYzCnNoLjYwMDY2NApzaC42MDA2NjcKc2guNjAwNjczCnNoLjYwMDY3NQpzaC42MDA2ODIKc2guNjAwNjgzCnNoLjYw
+          MDY4NQpzaC42MDA2ODcKc2guNjAwNjg4CnNoLjYwMDY5NApzaC42MDA2OTkKc2guNjAwNzAyCnNoLjYwMDcwNApzaC42MDA3MDUKc2guNjAwNz
+          A3CnNoLjYwMDcxMApzaC42MDA3MTEKc2guNjAwNzE3CnNoLjYwMDcxOApzaC42MDA3MjAKc2guNjAwNzIzCnNoLjYwMDcyNApzaC42MDA3MjUK
+          c2guNjAwNzI4CnNoLjYwMDcyOQpzaC42MDA3MzIKc2guNjAwNzMzCnNoLjYwMDczNgpzaC42MDA3MzcKc2guNjAwNzM5CnNoLjYwMDc0MApzaC
+          42MDA3NDMKc2guNjAwNzQ1CnNoLjYwMDc0NwpzaC42MDA3NDgKc2guNjAwNzUwCnNoLjYwMDc1MQpzaC42MDA3NTQKc2guNjAwNzU1CnNoLjYw
+          MDc1NwpzaC42MDA3NTkKc2guNjAwNzYwCnNoLjYwMDc2MQpzaC42MDA3NjMKc2guNjAwNzY0CnNoLjYwMDc2NQpzaC42MDA3NzAKc2guNjAwNz
+          czCnNoLjYwMDc3NgpzaC42MDA3NzcKc2guNjAwNzc5CnNoLjYwMDc4MApzaC42MDA3ODIKc2guNjAwNzg3CnNoLjYwMDc5MApzaC42MDA3OTcK
+          c2guNjAwODAxCnNoLjYwMDgwMwpzaC42MDA4MDQKc2guNjAwODA1CnNoLjYwMDgwOApzaC42MDA4MDkKc2guNjAwODEwCnNoLjYwMDgxMQpzaC
+          42MDA4MTIKc2guNjAwODE1CnNoLjYwMDgxNgpzaC42MDA4MjAKc2guNjAwODIzCnNoLjYwMDgyNApzaC42MDA4MjUKc2guNjAwODI2CnNoLjYw
+          MDgyNwpzaC42MDA4MjkKc2guNjAwODMwCnNoLjYwMDgzMQpzaC42MDA4MzUKc2guNjAwODM5CnNoLjYwMDg0MQpzaC42MDA4NDQKc2guNjAwOD
+          Q1CnNoLjYwMDg0OApzaC42MDA4NTAKc2guNjAwODUxCnNoLjYwMDg1OApzaC42MDA4NTkKc2guNjAwODYyCnNoLjYwMDg2MwpzaC42MDA4NjQK
+          c2guNjAwODY2CnNoLjYwMDg2NwpzaC42MDA4NjkKc2guNjAwODcxCnNoLjYwMDg3MgpzaC42MDA4NzMKc2guNjAwODc0CnNoLjYwMDg3NQpzaC
+          42MDA4NzkKc2guNjAwODgwCnNoLjYwMDg4MQpzaC42MDA4ODQKc2guNjAwODg1CnNoLjYwMDg4OApzaC42MDA4OTQKc2guNjAwODk1CnNoLjYw
+          MDkwMQpzaC42MDA5MDMKc2guNjAwOTA2CnNoLjYwMDkwOApzaC42MDA5MDkKc2guNjAwOTE3CnNoLjYwMDkyNQpzaC42MDA5MjcKc2guNjAwOT
+          I4CnNoLjYwMDkzNgpzaC42MDA5MzkKc2guNjAwOTU2CnNoLjYwMDk1OQpzaC42MDA5NjEKc2guNjAwOTYzCnNoLjYwMDk2NwpzaC42MDA5NjgK
+          c2guNjAwOTcwCnNoLjYwMDk3MQpzaC42MDA5NzcKc2guNjAwOTc4CnNoLjYwMDk4MQpzaC42MDA5ODMKc2guNjAwOTg1CnNoLjYwMDk4OApzaC
+          42MDA5OTMKc2guNjAwOTk1CnNoLjYwMDk5NgpzaC42MDA5OTcKc2guNjAwOTk4CnNoLjYwMTAwMApzaC42MDEwMDEKc2guNjAxMDAyCnNoLjYw
+          MTAwMwpzaC42MDEwMDUKc2guNjAxMDEwCnNoLjYwMTAxMQpzaC42MDEwMTIKc2guNjAxMDE2CnNoLjYwMTAxOQpzaC42MDEwMjAKc2guNjAxMD
+          U4CnNoLjYwMTA2MQpzaC42MDEwNjgKc2guNjAxMDc3CnNoLjYwMTA5OApzaC42MDEwOTkKc2guNjAxMTAwCnNoLjYwMTEwMQpzaC42MDExMDYK
+          c2guNjAxMTA4CnNoLjYwMTExMgpzaC42MDExMTcKc2guNjAxMTE4CnNoLjYwMTEyNgpzaC42MDExMjcKc2guNjAxMTI4CnNoLjYwMTEzNgpzaC
+          42MDExMzkKc2guNjAxMTU1CnNoLjYwMTE1NgpzaC42MDExNTgKc2guNjAxMTYyCnNoLjYwMTE2OApzaC42MDExNzkKc2guNjAxMTg3CnNoLjYw
+          MTE5OApzaC42MDEyMDAKc2guNjAxMjA4CnNoLjYwMTIxMgpzaC42MDEyMTYKc2guNjAxMjI2CnNoLjYwMTIyOApzaC42MDEyMzEKc2guNjAxMj
+          MzCnNoLjYwMTIzNgpzaC42MDEyOTgKc2guNjAxMzExCnNoLjYwMTMyNgpzaC42MDEzMzMKc2guNjAxMzM5CnNoLjYwMTM2OQpzaC42MDEzODgK
+          c2guNjAxMzk5CnNoLjYwMTQ1NgpzaC42MDE1MTIKc2guNjAxNTE1CnNoLjYwMTUxOQpzaC42MDE1NTUKc2guNjAxNTY2CnNoLjYwMTU2NwpzaC
+          42MDE1NjgKc2guNjAxNTc3CnNoLjYwMTU4OApzaC42MDE1OTgKc2guNjAxNjA3CnNoLjYwMTYwOApzaC42MDE2MTEKc2guNjAxNjE1CnNoLjYw
+          MTYxNgpzaC42MDE2MzYKc2guNjAxNjY1CnNoLjYwMTY2NgpzaC42MDE2NzcKc2guNjAxNjc4CnNoLjYwMTY4OQpzaC42MDE2OTYKc2guNjAxNj
+          k5CnNoLjYwMTcxNwpzaC42MDE3MTgKc2guNjAxNzc3CnNoLjYwMTc3OApzaC42MDE3OTkKc2guNjAxODAxCnNoLjYwMTgwOApzaC42MDE4MTEK
+          c2guNjAxODI4CnNoLjYwMTg1OApzaC42MDE4NjAKc2guNjAxODY1CnNoLjYwMTg2NgpzaC42MDE4NjgKc2guNjAxODY5CnNoLjYwMTg3MgpzaC
+          42MDE4ODAKc2guNjAxODg2CnNoLjYwMTkwOApzaC42MDE5MTgKc2guNjAxOTIxCnNoLjYwMTkyOApzaC42MDE5MjkKc2guNjAxOTMzCnNoLjYw
+          MTk1OApzaC42MDE5NjUKc2guNjAxOTY2CnNoLjYwMTk2OQpzaC42MDE5NzUKc2guNjAxOTkwCnNoLjYwMTk5MQpzaC42MDE5OTIKc2guNjAxOT
+          k3CnNoLjYwMTk5OQpzaC42MDMwMDAKc2guNjAzMDAxCnNoLjYwMzAwNQpzaC42MDMwMTkKc2guNjAzMDI1CnNoLjYwMzAyNgpzaC42MDMwNDkK
+          c2guNjAzMDU2CnNoLjYwMzA3NwpzaC42MDMwODMKc2guNjAzMDg3CnNoLjYwMzA5MgpzaC42MDMxMTkKc2guNjAzMTI3CnNoLjYwMzEyOQpzaC
+          42MDMxNTYKc2guNjAzMTYwCnNoLjYwMzE2OQpzaC42MDMxNzUKc2guNjAzMTc5CnNoLjYwMzE4NQpzaC42MDMxODgKc2guNjAzMTk4CnNoLjYw
+          MzIxOApzaC42MDMyMjUKc2guNjAzMjI4CnNoLjYwMzIzMwpzaC42MDMyNTYKc2guNjAzMjYwCnNoLjYwMzI2NwpzaC42MDMyOTAKc2guNjAzMj
+          k4CnNoLjYwMzMwNQpzaC42MDMzMDgKc2guNjAzMzE3CnNoLjYwMzMyOApzaC42MDMzMzgKc2guNjAzMzQxCnNoLjYwMzM0NQpzaC42MDMzNTUK
+          c2guNjAzMzY2CnNoLjYwMzM2OQpzaC42MDMzNzcKc2guNjAzMzc5CnNoLjYwMzQ0NApzaC42MDM0NTYKc2guNjAzNDg2CnNoLjYwMzUwMQpzaC
+          42MDM1MTUKc2guNjAzNTE3CnNoLjYwMzUyOApzaC42MDM1MjkKc2guNjAzNTU1CnNoLjYwMzU1NgpzaC42MDM1NjUKc2guNjAzNTY3CnNoLjYw
+          MzU2OApzaC42MDM1NjkKc2guNjAzNTg5CnNoLjYwMzU5NgpzaC42MDM2MDUKc2guNjAzNjA2CnNoLjYwMzYxMwpzaC42MDM2MzgKc2guNjAzNj
+          UwCnNoLjYwMzY1OApzaC42MDM2NTkKc2guNjAzNjg4CnNoLjYwMzY5OApzaC42MDM2OTkKc2guNjAzNzA3CnNoLjYwMzcwOApzaC42MDM3MTIK
+          c2guNjAzNzE5CnNoLjYwMzcyOApzaC42MDM3MzcKc2guNjAzNzY2CnNoLjYwMzc4NgpzaC42MDM3OTkKc2guNjAzODA2CnNoLjYwMzgxNgpzaC
+          42MDM4MjYKc2guNjAzODMzCnNoLjYwMzg1OApzaC42MDM4NjYKc2guNjAzODY4CnNoLjYwMzg3NwpzaC42MDM4ODIKc2guNjAzODgzCnNoLjYw
+          Mzg4NQpzaC42MDM4ODgKc2guNjAzODkzCnNoLjYwMzg5OQpzaC42MDM5MjAKc2guNjAzOTI3CnNoLjYwMzkzOQpzaC42MDM5NzkKc2guNjAzOT
+          gzCnNoLjYwNTExNwpzaC42MDUzNTgKc2guNjA1NTg5CnNoLjY4ODAwMgpzaC42ODgwMDUKc2guNjg4MDA2CnNoLjY4ODAwOQpzaC42ODgwMTcK
+          c2guNjg4MDE4CnNoLjY4ODAxOQpzaC42ODgwMjcKc2guNjg4MDI5CnNoLjY4ODAzMgpzaC42ODgwMzcKc2guNjg4MDQ3CnNoLjY4ODA1MgpzaC
+          42ODgwNjMKc2guNjg4MDY1CnNoLjY4ODA3MgpzaC42ODgwODIKc2guNjg4MDg4CnNoLjY4ODA5OQpzaC42ODgxMDAKc2guNjg4MTA1CnNoLjY4
+          ODEwNwpzaC42ODgxMTQKc2guNjg4MTE2CnNoLjY4ODEyMApzaC42ODgxMjIKc2guNjg4MTUzCnNoLjY4ODE2NgpzaC42ODgxNjkKc2guNjg4MT
+          cyCnNoLjY4ODE4MApzaC42ODgxODMKc2guNjg4MTg1CnNoLjY4ODE4NwpzaC42ODgxODgKc2guNjg4MTkyCnNoLjY4ODIwMApzaC42ODgyMDgK
+          c2guNjg4MjEzCnNoLjY4ODIyMApzaC42ODgyMzQKc2guNjg4MjM1CnNoLjY4ODI0OApzaC42ODgyNDkKc2guNjg4MjU2CnNoLjY4ODI2NgpzaC
+          42ODgyNzYKc2guNjg4Mjc4CnNoLjY4ODI4MQpzaC42ODgyODkKc2guNjg4Mjk1CnNoLjY4ODI5NwpzaC42ODgzMDEKc2guNjg4MzEzCnNoLjY4
+          ODMxOApzaC42ODgzMjEKc2guNjg4MzIyCnNoLjY4ODMzMQpzaC42ODgzMzYKc2guNjg4MzQzCnNoLjY4ODM0NwpzaC42ODgzNDgKc2guNjg4Mz
+          Q5CnNoLjY4ODM2MQpzaC42ODgzNjMKc2guNjg4Mzc1CnNoLjY4ODM4NQpzaC42ODgzODcKc2guNjg4MzkwCnNoLjY4ODQxMQpzaC42ODg0MjUK
+          c2guNjg4NDY5CnNoLjY4ODQ3NQpzaC42ODg0OTgKc2guNjg4NTE2CnNoLjY4ODUyMApzaC42ODg1MjEKc2guNjg4NTI1CnNoLjY4ODUzNgpzaC
+          42ODg1MzgKc2guNjg4NTYxCnNoLjY4ODU2MwpzaC42ODg1NjcKc2guNjg4NTY4CnNoLjY4ODU3OApzaC42ODg1ODIKc2guNjg4NTk5CnNoLjY4
+          ODYwOApzaC42ODg2MTUKc2guNjg4NjE3CnNoLjY4ODYyOQpzaC42ODg2NzYKc2guNjg4NjkwCnNoLjY4ODY5MgpzaC42ODg3MDIKc2guNjg4Nz
+          A4CnNoLjY4ODcwOQpzaC42ODg3MjgKc2guNjg4NzcyCnNoLjY4ODc3NwpzaC42ODg3NzgKc2guNjg4Nzc5CnNoLjY4ODgxOQpzaC42ODkwMDkK
+          c3ouMDAwMDA2CnN6LjAwMDAwOApzei4wMDAwMDkKc3ouMDAwMDEyCnN6LjAwMDAyMQpzei4wMDAwMjUKc3ouMDAwMDI3CnN6LjAwMDAyOApzei
+          4wMDAwMzAKc3ouMDAwMDMxCnN6LjAwMDAzMgpzei4wMDAwMzQKc3ouMDAwMDM5CnN6LjAwMDA0Mgpzei4wMDAwNDYKc3ouMDAwMDQ5CnN6LjAw
+          MDA1MApzei4wMDAwNjAKc3ouMDAwMDYxCnN6LjAwMDA2Mgpzei4wMDAwNjYKc3ouMDAwMDc4CnN6LjAwMDA4OApzei4wMDAwODkKc3ouMDAwMD
+          kwCnN6LjAwMDA5OQpzei4wMDAxNTUKc3ouMDAwMTU2CnN6LjAwMDE1OApzei4wMDAxNTkKc3ouMDAwMzAxCnN6LjAwMDQwMApzei4wMDA0MDEK
+          c3ouMDAwNDAyCnN6LjAwMDQwMwpzei4wMDA0MDkKc3ouMDAwNDEwCnN6LjAwMDQxMwpzei4wMDA0MTUKc3ouMDAwNDE3CnN6LjAwMDQxOApzei
+          4wMDA0MjIKc3ouMDAwNDIzCnN6LjAwMDQyNgpzei4wMDA0MjkKc3ouMDAwNDg4CnN6LjAwMDUwMQpzei4wMDA1MDMKc3ouMDAwNTA2CnN6LjAw
+          MDUxMApzei4wMDA1MTEKc3ouMDAwNTEzCnN6LjAwMDUxNwpzei4wMDA1MTgKc3ouMDAwNTE5CnN6LjAwMDUyMgpzei4wMDA1MjUKc3ouMDAwNT
+          I4CnN6LjAwMDUzMwpzei4wMDA1MzYKc3ouMDAwNTM3CnN6LjAwMDUzOQpzei4wMDA1NDAKc3ouMDAwNTQxCnN6LjAwMDU0Mwpzei4wMDA1NDcK
+          c3ouMDAwNTUwCnN6LjAwMDU1Mgpzei4wMDA1NTMKc3ouMDAwNTU0CnN6LjAwMDU1NQpzei4wMDA1NTkKc3ouMDAwNTYzCnN6LjAwMDU2NApzei
+          4wMDA1NjYKc3ouMDAwNTcyCnN6LjAwMDU4MQpzei4wMDA1ODIKc3ouMDAwNTg3CnN6LjAwMDU5MQpzei4wMDA1OTIKc3ouMDAwNTk2CnN6LjAw
+          MDU5OApzei4wMDA2MDAKc3ouMDAwNjAxCnN6LjAwMDYwMwpzei4wMDA2MDgKc3ouMDAwNjEyCnN6LjAwMDYxNgpzei4wMDA2MjAKc3ouMDAwNj
+          IzCnN6LjAwMDYyNwpzei4wMDA2MjkKc3ouMDAwNjMwCnN6LjAwMDYzMQpzei4wMDA2MzYKc3ouMDAwNjUwCnN6LjAwMDY1Mgpzei4wMDA2NTUK
+          c3ouMDAwNjU2CnN6LjAwMDY1Nwpzei4wMDA2NTkKc3ouMDAwNjYxCnN6LjAwMDY2Mgpzei4wMDA2NjcKc3ouMDAwNjY5CnN6LjAwMDY3MQpzei
+          4wMDA2ODAKc3ouMDAwNjgxCnN6LjAwMDY4Mgpzei4wMDA2ODMKc3ouMDAwNjg1CnN6LjAwMDY4Ngpzei4wMDA2ODgKc3ouMDAwNjkwCnN6LjAw
+          MDY5Mwpzei4wMDA2OTcKc3ouMDAwNjk4CnN6LjAwMDcwMwpzei4wMDA3MDgKc3ouMDAwNzA5CnN6LjAwMDcxMgpzei4wMDA3MTMKc3ouMDAwNz
+          E3CnN6LjAwMDcxOApzei4wMDA3MTkKc3ouMDAwNzIzCnN6LjAwMDcyNgpzei4wMDA3MjcKc3ouMDAwNzI4CnN6LjAwMDcyOQpzei4wMDA3MzIK
+          c3ouMDAwNzMzCnN6LjAwMDczNQpzei4wMDA3MzcKc3ouMDAwNzM4CnN6LjAwMDczOQpzei4wMDA3NDgKc3ouMDAwNzUwCnN6LjAwMDc1NQpzei
+          4wMDA3NTgKc3ouMDAwNzU5CnN6LjAwMDc2MQpzei4wMDA3NjIKc3ouMDAwNzY2CnN6LjAwMDc3Nwpzei4wMDA3NzgKc3ouMDAwNzgwCnN6LjAw
+          MDc4Mwpzei4wMDA3ODUKc3ouMDAwNzg2CnN6LjAwMDc4OApzei4wMDA3OTMKc3ouMDAwNzk5CnN6LjAwMDgwMApzei4wMDA4MDYKc3ouMDAwOD
+          A3CnN6LjAwMDgwOQpzei4wMDA4MTAKc3ouMDAwODEzCnN6LjAwMDgxNgpzei4wMDA4MTgKc3ouMDAwODIyCnN6LjAwMDgyMwpzei4wMDA4MjUK
+          c3ouMDAwODI2CnN6LjAwMDgyOApzei4wMDA4MjkKc3ouMDAwODMwCnN6LjAwMDgzMQpzei4wMDA4NDgKc3ouMDAwODUwCnN6LjAwMDg1Mgpzei
+          4wMDA4NjAKc3ouMDAwODYxCnN6LjAwMDg2OQpzei4wMDA4NzcKc3ouMDAwODc4CnN6LjAwMDg4Mwpzei4wMDA4ODYKc3ouMDAwODg3CnN6LjAw
+          MDg5Mwpzei4wMDA4OTcKc3ouMDAwODk4CnN6LjAwMDkwMApzei4wMDA5MDMKc3ouMDAwOTExCnN6LjAwMDkxMgpzei4wMDA5MTcKc3ouMDAwOT
+          E4CnN6LjAwMDkxOQpzei4wMDA5MjEKc3ouMDAwOTI1CnN6LjAwMDkyNgpzei4wMDA5MjcKc3ouMDAwOTMwCnN6LjAwMDkzMQpzei4wMDA5MzIK
+          c3ouMDAwOTMzCnN6LjAwMDkzNQpzei4wMDA5MzYKc3ouMDAwOTM3CnN6LjAwMDkzOQpzei4wMDA5NTEKc3ouMDAwOTU4CnN6LjAwMDk1OQpzei
+          4wMDA5NjAKc3ouMDAwOTYxCnN6LjAwMDk2Mgpzei4wMDA5NjcKc3ouMDAwOTY5CnN6LjAwMDk3MApzei4wMDA5NzMKc3ouMDAwOTc1CnN6LjAw
+          MDk3Nwpzei4wMDA5NzkK
+          BASE64
+      - name: Load codes.txt part 2
+        shell: bash
+        run: |
+          cat >>codes.txt.b64 <<'BASE64'
+          c3ouMDAwOTgwCnN6LjAwMDk4MQpzei4wMDA5ODIKc3ouMDAwOTgzCnN6LjAwMDk4Nwpzei4wMDA5ODgKc3ouMDAwOTkwCnN6LjAwMDk5Nwpzei
+          4wMDA5OTgKc3ouMDAwOTk5CnN6LjAwMTIwMwpzei4wMDEyMTMKc3ouMDAxMjIxCnN6LjAwMTIyNwpzei4wMDEyODYKc3ouMDAxMzA5CnN6LjAw
+          MTM4Ngpzei4wMDEzODkKc3ouMDAxNjk2CnN6LjAwMTg3Mgpzei4wMDE5MTQKc3ouMDAxOTY1CnN6LjAwMjAwMQpzei4wMDIwMDIKc3ouMDAyMD
+          A0CnN6LjAwMjAwNQpzei4wMDIwMDYKc3ouMDAyMDA3CnN6LjAwMjAwOApzei4wMDIwMTAKc3ouMDAyMDExCnN6LjAwMjAxMwpzei4wMDIwMTgK
+          c3ouMDAyMDE5CnN6LjAwMjAyMgpzei4wMDIwMjUKc3ouMDAyMDI4CnN6LjAwMjAyOQpzei4wMDIwMzAKc3ouMDAyMDMyCnN6LjAwMjAzOApzei
+          4wMDIwNDEKc3ouMDAyMDQ0CnN6LjAwMjA0OApzei4wMDIwNDkKc3ouMDAyMDUwCnN6LjAwMjA1MQpzei4wMDIwNTIKc3ouMDAyMDU2CnN6LjAw
+          MjA2Mwpzei4wMDIwNjQKc3ouMDAyMDY1CnN6LjAwMjA2OQpzei4wMDIwNzMKc3ouMDAyMDc0CnN6LjAwMjA3NQpzei4wMDIwNzgKc3ouMDAyMD
+          gwCnN6LjAwMjA4MQpzei4wMDIwODMKc3ouMDAyMDg1CnN6LjAwMjA5MQpzei4wMDIwOTIKc3ouMDAyMDkzCnN6LjAwMjA5Nwpzei4wMDIxMDYK
+          c3ouMDAyMTEwCnN6LjAwMjExOApzei4wMDIxMjAKc3ouMDAyMTIxCnN6LjAwMjEyMgpzei4wMDIxMjMKc3ouMDAyMTI0CnN6LjAwMjEyNgpzei
+          4wMDIxMjcKc3ouMDAyMTI4CnN6LjAwMjEyOQpzei4wMDIxMzAKc3ouMDAyMTMxCnN6LjAwMjEzOApzei4wMDIxNDAKc3ouMDAyMTQzCnN6LjAw
+          MjE0Ngpzei4wMDIxNDcKc3ouMDAyMTUyCnN6LjAwMjE1Mwpzei4wMDIxNTQKc3ouMDAyMTU1CnN6LjAwMjE1Ngpzei4wMDIxNTcKc3ouMDAyMT
+          YxCnN6LjAwMjE2Nwpzei4wMDIxNjgKc3ouMDAyMTc0CnN6LjAwMjE3Ngpzei4wMDIxNzkKc3ouMDAyMTgwCnN6LjAwMjE4MQpzei4wMDIxODMK
+          c3ouMDAyMTg1CnN6LjAwMjE5MApzei4wMDIxOTEKc3ouMDAyMTkyCnN6LjAwMjE5NApzei4wMDIxOTUKc3ouMDAyMjAyCnN6LjAwMjIwMwpzei
+          4wMDIyMDQKc3ouMDAyMjEyCnN6LjAwMjIxNgpzei4wMDIyMTcKc3ouMDAyMjE4CnN6LjAwMjIxOQpzei4wMDIyMjEKc3ouMDAyMjIzCnN6LjAw
+          MjIyNQpzei4wMDIyMjYKc3ouMDAyMjMwCnN6LjAwMjIzMgpzei4wMDIyMzMKc3ouMDAyMjM3CnN6LjAwMjIzOApzei4wMDIyNDAKc3ouMDAyMj
+          QyCnN6LjAwMjI0NApzei4wMDIyNDkKc3ouMDAyMjUwCnN6LjAwMjI1MQpzei4wMDIyNTIKc3ouMDAyMjU0CnN6LjAwMjI2MQpzei4wMDIyNjIK
+          c3ouMDAyMjY1CnN6LjAwMjI2Ngpzei4wMDIyNjcKc3ouMDAyMjY4CnN6LjAwMjI2OQpzei4wMDIyNzEKc3ouMDAyMjczCnN6LjAwMjI3NQpzei
+          4wMDIyNzYKc3ouMDAyMjc3CnN6LjAwMjI4MApzei4wMDIyODEKc3ouMDAyMjgzCnN6LjAwMjI4NQpzei4wMDIyODcKc3ouMDAyMjkyCnN6LjAw
+          MjI5Mwpzei4wMDIyOTQKc3ouMDAyMjk5CnN6LjAwMjMwMgpzei4wMDIzMDUKc3ouMDAyMzA2CnN6LjAwMjMwOApzei4wMDIzMDkKc3ouMDAyMz
+          EwCnN6LjAwMjMxMQpzei4wMDIzMTIKc3ouMDAyMzE1CnN6LjAwMjMxNwpzei4wMDIzMTgKc3ouMDAyMzIwCnN6LjAwMjMyNQpzei4wMDIzMjYK
+          c3ouMDAyMzI3CnN6LjAwMjMzMgpzei4wMDIzMzUKc3ouMDAyMzQwCnN6LjAwMjM0Mgpzei4wMDIzNDQKc3ouMDAyMzQ1CnN6LjAwMjM1Mwpzei
+          4wMDIzNTQKc3ouMDAyMzU4CnN6LjAwMjM1OQpzei4wMDIzNjYKc3ouMDAyMzY4CnN6LjAwMjM3MQpzei4wMDIzNzIKc3ouMDAyMzczCnN6LjAw
+          MjM3NQpzei4wMDIzNzgKc3ouMDAyMzgyCnN6LjAwMjM4NApzei4wMDIzODUKc3ouMDAyMzg2CnN6LjAwMjM4Nwpzei4wMDIzOTAKc3ouMDAyMz
+          kyCnN6LjAwMjM5Mwpzei4wMDIzOTYKc3ouMDAyMzk5CnN6LjAwMjQwMApzei4wMDI0MDIKc3ouMDAyNDA1CnN6LjAwMjQwNwpzei4wMDI0MDgK
+          c3ouMDAyNDA5CnN6LjAwMjQxMApzei4wMDI0MTQKc3ouMDAyNDE2CnN6LjAwMjQxOQpzei4wMDI0MjIKc3ouMDAyNDIzCnN6LjAwMjQyNApzei
+          4wMDI0MjYKc3ouMDAyNDI4CnN6LjAwMjQyOQpzei4wMDI0MzAKc3ouMDAyNDMxCnN6LjAwMjQzMgpzei4wMDI0MzQKc3ouMDAyNDM2CnN6LjAw
+          MjQzNwpzei4wMDI0MzkKc3ouMDAyNDQwCnN6LjAwMjQ0NApzei4wMDI0NDcKc3ouMDAyNDQ5CnN6LjAwMjQ1MApzei4wMDI0NTYKc3ouMDAyND
+          U4CnN6LjAwMjQ2MApzei4wMDI0NjEKc3ouMDAyNDYzCnN6LjAwMjQ2NQpzei4wMDI0NjYKc3ouMDAyNDY4CnN6LjAwMjQ3MApzei4wMDI0NzIK
+          c3ouMDAyNDc1CnN6LjAwMjQ3Nwpzei4wMDI0NzkKc3ouMDAyNDgwCnN6LjAwMjQ4Mgpzei4wMDI0ODcKc3ouMDAyNDg5CnN6LjAwMjQ5MApzei
+          4wMDI0OTEKc3ouMDAyNDkzCnN6LjAwMjQ5Nwpzei4wMDI0OTgKc3ouMDAyNTAwCnN6LjAwMjUwMwpzei4wMDI1MDUKc3ouMDAyNTA2CnN6LjAw
+          MjUwNwpzei4wMDI1MDgKc3ouMDAyNTA5CnN6LjAwMjUxMQpzei4wMDI1MTIKc3ouMDAyNTE3CnN6LjAwMjUxOApzei4wMDI1MzEKc3ouMDAyNT
+          MyCnN6LjAwMjUzNApzei4wMDI1NDQKc3ouMDAyNTUxCnN6LjAwMjU1Nwpzei4wMDI1NTgKc3ouMDAyNTYzCnN6LjAwMjU2OApzei4wMDI1NzIK
+          c3ouMDAyNTczCnN6LjAwMjU3NApzei4wMDI1ODEKc3ouMDAyNTgzCnN6LjAwMjU4NQpzei4wMDI1ODgKc3ouMDAyNTg5CnN6LjAwMjU5NQpzei
+          4wMDI2MDAKc3ouMDAyNjAxCnN6LjAwMjYwMgpzei4wMDI2MDMKc3ouMDAyNjA3CnN6LjAwMjYwOApzei4wMDI2MTIKc3ouMDAyNjI0CnN6LjAw
+          MjYyNQpzei4wMDI2MzUKc3ouMDAyNjM4CnN6LjAwMjY0MApzei4wMDI2NDIKc3ouMDAyNjQ2CnN6LjAwMjY0OApzei4wMDI2NTEKc3ouMDAyNj
+          UzCnN6LjAwMjY1Nwpzei4wMDI2NjIKc3ouMDAyNjYzCnN6LjAwMjY2NQpzei4wMDI2NzAKc3ouMDAyNjcyCnN6LjAwMjY3Mwpzei4wMDI2NzgK
+          c3ouMDAyNjgxCnN6LjAwMjY4Mwpzei4wMDI2OTAKc3ouMDAyNjk4CnN6LjAwMjY5OQpzei4wMDI3MDEKc3ouMDAyNzA1CnN6LjAwMjcwNwpzei
+          4wMDI3MDkKc3ouMDAyNzE0CnN6LjAwMjcyNwpzei4wMDI3MzgKc3ouMDAyNzM5CnN6LjAwMjc0NQpzei4wMDI3NTYKc3ouMDAyNzYxCnN6LjAw
+          Mjc3Mwpzei4wMDI3OTEKc3ouMDAyNzk3CnN6LjAwMjgwNwpzei4wMDI4MTIKc3ouMDAyODE1CnN6LjAwMjgxOApzei4wMDI4MjEKc3ouMDAyOD
+          MxCnN6LjAwMjgzNwpzei4wMDI4MzkKc3ouMDAyODQxCnN6LjAwMjg1MApzei4wMDI4NTEKc3ouMDAyODY1CnN6LjAwMjg2Nwpzei4wMDI5MDEK
+          c3ouMDAyOTE2CnN6LjAwMjkyMApzei4wMDI5MjUKc3ouMDAyOTI2CnN6LjAwMjkzNgpzei4wMDI5MzkKc3ouMDAyOTQxCnN6LjAwMjk0NQpzei
+          4wMDI5NDYKc3ouMDAyOTQ4CnN6LjAwMjk1Nwpzei4wMDI5NTgKc3ouMDAyOTY2CnN6LjAwMjk4NApzei4wMDI5ODUKc3ouMDAzMDIxCnN6LjAw
+          MzAyMgpzei4wMDMwMzEKc3ouMDAzMDM1CnN6LjMwMDAwMQpzei4zMDAwMDIKc3ouMzAwMDAzCnN6LjMwMDAwOQpzei4zMDAwMTAKc3ouMzAwMD
+          EyCnN6LjMwMDAxNApzei4zMDAwMTcKc3ouMzAwMDI0CnN6LjMwMDAyNgpzei4zMDAwMjcKc3ouMzAwMDMyCnN6LjMwMDAzMwpzei4zMDAwMzcK
+          c3ouMzAwMDM5CnN6LjMwMDA0Mwpzei4zMDAwNTQKc3ouMzAwMDU1CnN6LjMwMDA1OApzei4zMDAwNTkKc3ouMzAwMDcwCnN6LjMwMDA3Mgpzei
+          4zMDAwNzMKc3ouMzAwMDg1CnN6LjMwMDA4OApzei4zMDAxMDAKc3ouMzAwMTEzCnN6LjMwMDExNApzei4zMDAxMTUKc3ouMzAwMTE2CnN6LjMw
+          MDExOApzei4zMDAxMjIKc3ouMzAwMTMzCnN6LjMwMDEzNApzei4zMDAxMzYKc3ouMzAwMTQwCnN6LjMwMDE0Mgpzei4zMDAxNDQKc3ouMzAwMT
+          Q2CnN6LjMwMDE0Nwpzei4zMDAxNTYKc3ouMzAwMTU5CnN6LjMwMDE2Ngpzei4zMDAxNjgKc3ouMzAwMTgwCnN6LjMwMDE4Mgpzei4zMDAxOTcK
+          c3ouMzAwMTk5CnN6LjMwMDIwMgpzei4zMDAyMDcKc3ouMzAwMjEyCnN6LjMwMDIyMwpzei4zMDAyNDQKc3ouMzAwMjUxCnN6LjMwMDI1Mwpzei
+          4zMDAyNTcKc3ouMzAwMjY2CnN6LjMwMDI2Nwpzei4zMDAyNzEKc3ouMzAwMjczCnN6LjMwMDI3NApzei4zMDAyODUKc3ouMzAwMjg3CnN6LjMw
+          MDI5MQpzei4zMDAyOTYKc3ouMzAwMjk3CnN6LjMwMDMwOApzei4zMDAzMTUKc3ouMzAwMzE2CnN6LjMwMDMyNApzei4zMDAzMzkKc3ouMzAwMz
+          Q2CnN6LjMwMDM0Nwpzei4zMDAzNTcKc3ouMzAwMzYzCnN6LjMwMDM3Mwpzei4zMDAzNzYKc3ouMzAwMzgzCnN6LjMwMDM5MApzei4zMDAzOTQK
+          c3ouMzAwMzk1CnN6LjMwMDQxMwpzei4zMDA0MTgKc3ouMzAwNDMyCnN6LjMwMDQzOApzei4zMDA0NDIKc3ouMzAwNDUwCnN6LjMwMDQ1NApzei
+          4zMDA0NTgKc3ouMzAwNDU5CnN6LjMwMDQ2Mwpzei4zMDA0NzQKc3ouMzAwNDc1CnN6LjMwMDQ3Ngpzei4zMDA0ODIKc3ouMzAwNDg3CnN6LjMw
+          MDQ5Ngpzei4zMDA1MDIKc3ouMzAwNTI5CnN6LjMwMDU0OApzei4zMDA1NTgKc3ouMzAwNTY3CnN6LjMwMDU2OApzei4zMDA1NzAKc3ouMzAwNT
+          czCnN6LjMwMDU5NQpzei4zMDA2MDEKc3ouMzAwNjA0CnN6LjMwMDYxOApzei4zMDA2MjAKc3ouMzAwNjIzCnN6LjMwMDYyNwpzei4zMDA2MzAK
+          c3ouMzAwNjY2CnN6LjMwMDY3Ngpzei4zMDA2NzcKc3ouMzAwNjc5CnN6LjMwMDY4Mgpzei4zMDA2OTkKc3ouMzAwNzE4CnN6LjMwMDcyNApzei
+          4zMDA3MzUKc3ouMzAwNzQxCnN6LjMwMDc0OApzei4zMDA3NTEKc3ouMzAwNzU3CnN6LjMwMDc1OQpzei4zMDA3NjMKc3ouMzAwNzY1CnN6LjMw
+          MDc2OQpzei4zMDA3NzYKc3ouMzAwODAzCnN6LjMwMDgzMgpzei4zMDA4NTAKc3ouMzAwODU3CnN6LjMwMDg2MQpzei4zMDA4NjYKc3ouMzAwOD
+          Y5CnN6LjMwMDg4OApzei4zMDA5MTkKc3ouMzAwOTUzCnN6LjMwMDk1Nwpzei4zMDA5NzIKc3ouMzAxMDI5CnN6LjMwMTE2NQpzei4zMDEyMDAK
+          c3ouMzAxMjM2CnN6LjMwMTI2Nwpzei4zMDEyOTcKc3ouMzAxMzAxCnN6LjMwMTMwOApzei4zMDEzNTgKc3ouMzAxMzc3CnN6LjMwMTQ5OApzei
+          4zMDE1MjYKc3ouMzAxNTM2CnN6LjMwMTYwNgpzei4zMDE2MTEKc3ouMzAyMTMyCg==
+          BASE64
+      - name: Check codes.txt
+        shell: bash
+        run: |
+          base64 -d codes.txt.b64 > codes.txt
+          echo 'daa4c2a27b2d5aa9284811d3b2c34d401fe7af6844f10937a74b5c15da25b07d  codes.txt' | sha256sum -c -
+      - name: Load periods.txt part 1
+        shell: bash
+        run: |
+          cat >periods.txt.b64 <<'BASE64'
+          MjAxMTAzMzEKMjAxMTA2MzAKMjAxMTA5MzAKMjAxMTEyMzEKMjAxMjAzMzEKMjAxMjA2MzAKMjAxMjA5MzAKMjAxMjEyMzEKMjAxMzAzMzEKMj
+          AxMzA2MzAKMjAxMzA5MzAKMjAxMzEyMzEKMjAxNDAzMzEKMjAxNDA2MzAKMjAxNDA5MzAKMjAxNDEyMzEKMjAxNTAzMzEKMjAxNTA2MzAKMjAx
+          NTA5MzAKMjAxNTEyMzEKMjAxNjAzMzEKMjAxNjA2MzAKMjAxNjA5MzAKMjAxNjEyMzEKMjAxNzAzMzEKMjAxNzA2MzAKMjAxNzA5MzAKMjAxNz
+          EyMzEKMjAxODAzMzEKMjAxODA2MzAKMjAxODA5MzAKMjAxODEyMzEKMjAxOTAzMzEKMjAxOTA2MzAKMjAxOTA5MzAKMjAxOTEyMzEKMjAyMDAz
+          MzEKMjAyMDA2MzAKMjAyMDA5MzAKMjAyMDEyMzEKMjAyMTAzMzEKMjAyMTA2MzAKMjAyMTA5MzAKMjAyMTEyMzEKMjAyMjAzMzEKMjAyMjA2Mz
+          AKMjAyMjA5MzAKMjAyMjEyMzEKMjAyMzAzMzEKMjAyMzA2MzAKMjAyMzA5MzAKMjAyMzEyMzEKMjAyNDAzMzEKMjAyNDA2MzAKMjAyNDA5MzAK
+          MjAyNDEyMzEKMjAyNTAzMzEKMjAyNTA2MzAKMjAyNTA5MzAKMjAyNTEyMzEKMjAyNjAzMzEKMjAyNjA2MzAKMjAyNjA5MzAK
+          BASE64
+      - name: Check periods.txt
+        shell: bash
+        run: |
+          base64 -d periods.txt.b64 > periods.txt
+          echo '48d05ea742d81081102aea4f76cd3e6ef508c65bc996772195e0660e6109c157  periods.txt' | sha256sum -c -
+      - name: Load collect08.py part 1
+        shell: bash
+        run: |
+          cat >collect08.py.b64 <<'BASE64'
+          IiIiUmVhZCBwdWJsaWMgc3RhdGVtZW50cyBhbmQgZGlzY2xvc3VyZSBjYWxlbmRhcnMuIE5vIGZvcmVjYXN0cyBvciBvcmRlcnMuIiIiCmZyb2
+          0gcGF0aGxpYiBpbXBvcnQgUGF0aAppbXBvcnQgcGFuZGFzIGFzIHBkLGRhdGV0aW1lIGFzIGR0CmltcG9ydCBqc29uLHN5cyxpbnNwZWN0LGd6
+          aXAsb3MsdGltZSxzaWduYWwsaGFzaGxpYixpbXBvcnRsaWIubWV0YWRhdGEKUD1QYXRoKCdkYXRhJyk7Sz1bJ+WIqea2puihqCcsJ+eOsOmHke
+          a1gemHj+ihqCcsJ+i1hOS6p+i0n+WAuuihqCddCmRlZiB1dGMoKTpyZXR1cm4gZHQuZGF0ZXRpbWUubm93KGR0LnRpbWV6b25lLnV0YykuaXNv
+          Zm9ybWF0KCkKZGVmIGxvZygqKnJvdyk6CiB3aXRoIChQLydyZXF1ZXN0cy5qc29ubCcpLm9wZW4oJ2EnLGVuY29kaW5nPSd1dGYtOCcpIGFzIG
+          Y6Zi53cml0ZShqc29uLmR1bXBzKGRpY3QodXRjPXV0YygpLCoqcm93KSxlbnN1cmVfYXNjaWk9RmFsc2UpKydcbicpCmRlZiBwbGFuKHNoYXJk
+          KToKIGNvZGVzPVBhdGgoJ2NvZGVzLnR4dCcpLnJlYWRfdGV4dCgpLnNwbGl0bGluZXMoKTtwZXJpb2RzPVBhdGgoJ3BlcmlvZHMudHh0Jykucm
+          VhZF90ZXh0KCkuc3BsaXRsaW5lcygpCiBpZiBzaGFyZC5zdGFydHN3aXRoKCdyJyk6cmV0dXJuIFsoY29kZSxrKSBmb3IgY29kZSBpbiBjb2Rl
+          c1tpbnQoc2hhcmRbMTpdKTo6MTJdIGZvciBrIGluIEtdCiByZXR1cm4gWyhwLCflrp7pmYXmiqvpnLLml7bpl7QnKSBmb3IgcCBpbiBwZXJpb2
+          RzW2ludChzaGFyZFsxOl0pOjozXV0KZGVmIGZldGNoKGFrLHN5bSx0YWJsZSk6CiBpZiB0YWJsZT09J+WunumZheaKq+mcsuaXtumXtCc6CiAg
+          cmV0dXJuIGFrLnN0b2NrX3l5c2pfZW0oc3ltYm9sPSfmsqrmt7FB6IKhJyxkYXRlPXN5bSkKIGZuPWFrLnN0b2NrX2ZpbmFuY2lhbF9yZXBvcn
+          Rfc2luYTtwYXJhbXM9aW5zcGVjdC5zaWduYXR1cmUoZm4pLnBhcmFtZXRlcnMKIGlmICdpbmRpY2F0b3InIGluIHBhcmFtczpyZXR1cm4gZm4o
+          c3ltYm9sPXN5bS5yZXBsYWNlKCcuJywnJyksaW5kaWNhdG9yPXRhYmxlKQogaWYgJ3N0b2NrJyBpbiBwYXJhbXM6cmV0dXJuIGZuKHN0b2NrPX
+          N5bS5zcGxpdCgnLicpWzFdLHN5bWJvbD10YWJsZSkKIHJhaXNlIFJ1bnRpbWVFcnJvcigndW5rbm93biBBS1NoYXJlIGFyZ3VtZW50IGxheW91
+          dCcpCmRlZiBzYXZlKGQsa2V5LHRhYmxlKToKIGlmIGQgaXMgTm9uZSBvciBkLmVtcHR5OnJhaXNlIFZhbHVlRXJyb3IoJ25vIG9ic2VydmF0aW
+          9ucycpCiBhc3NlcnQgaXNpbnN0YW5jZShkLHBkLkRhdGFGcmFtZSkKIGZpZWxkcz1saXN0KG1hcChzdHIsZC5jb2x1bW5zKSkKIHRhcmdldD1Q
+          LyhrZXkrJy5jc3YuZ3onKQogZC50b19jc3YodGFyZ2V0LGluZGV4PVRydWUsaW5kZXhfbGFiZWw9J19fc291cmNlX2luZGV4Jyxjb21wcmVzc2
+          lvbj0nZ3ppcCcsZW5jb2Rpbmc9J3V0Zi04LXNpZycpCiBpZiB0YWJsZT09J+WunumZheaKq+mcsuaXtumXtCc6CiAgaWYgJ+WunumZheaKq+mc
+          suaXtumXtCcgbm90IGluIGZpZWxkcyBvciAn6IKh56Wo5Luj56CBJyBub3QgaW4gZmllbGRzOnJhaXNlIFZhbHVlRXJyb3IoJ2NhbGVuZGFyIG
+          NvbHVtbnMgbWlzc2luZycpCiAgb2s9ZFsn5a6e6ZmF5oqr6Zyy5pe26Ze0J10ubm90bmEoKS5zdW0oKT4wCiBlbHNlOgogIGlmIG5vdCBhbnko
+          eCBpbiBmaWVsZHMgZm9yIHggaW4gKCfmiqXlkYrml6UnLCfmiqXooajml6XmnJ8nLCfmiqXlkYrml6XmnJ8nLCfmiqXlkYrmnJ8nLCfmiqXlkY
+          rml7bpl7QnKSk6cmFpc2UgVmFsdWVFcnJvcignbm8gcmVwb3J0IGRhdGUgY29sdW1uJykKICBvaz1UcnVlCiBpZiBub3Qgb2s6cmFpc2UgVmFs
+          dWVFcnJvcignZW1wdHkgZGlzY2xvc3VyZSBkYXRlcycpCiByZXR1cm4gZGljdChyb3dzPWxlbihkKSxmaWVsZHM9ZmllbGRzLGNvbXByZXNzZW
+          RfYnl0ZXM9dGFyZ2V0LnN0YXQoKS5zdF9zaXplLHNoYTI1Nj1oYXNobGliLnNoYTI1Nih0YXJnZXQucmVhZF9ieXRlcygpKS5oZXhkaWdlc3Qo
+          KSkKZGVmIGRlYWRsaW5lKCphcmdzKTpyYWlzZSBUaW1lb3V0RXJyb3IoJ3Blci1jYWxsIGxpbWl0JykKZGVmIG1haW4oc2hhcmQpOgogUC5ta2
+          RpcihleGlzdF9vaz1UcnVlKQogaW1wb3J0IGFrc2hhcmUgYXMgYWsKIHNpZ25hbC5zaWduYWwoc2lnbmFsLlNJR0FMUk0sZGVhZGxpbmUpCiB0
+          YXNrcz1wbGFuKHNoYXJkKQogdmVyc2lvbj1kaWN0KHNoYXJkPXNoYXJkLGFrc2hhcmU9aW1wb3J0bGliLm1ldGFkYXRhLnZlcnNpb24oJ2Frc2
+          hhcmUnKSxwYW5kYXM9cGQuX192ZXJzaW9uX18sc3RhcnRlZD11dGMoKSx2ZXJpZmllZF92aW50YWdlPUZhbHNlLGV4cGVjdGVkPWxlbih0YXNr
+          cykpCiAoUC8nZXhwZWN0ZWQuanNvbicpLndyaXRlX3RleHQoanNvbi5kdW1wcyh0YXNrcyxlbnN1cmVfYXNjaWk9RmFsc2UpKQogKFAvJ21ldG
+          FkYXRhLmpzb24nKS53cml0ZV90ZXh0KGpzb24uZHVtcHModmVyc2lvbikpCiBmYWlsdXJlcz0wO2RvbmU9MDtzdHJlYWs9MAogZm9yIHN5bSx0
+          YWJsZSBpbiB0YXNrczoKICBrZXk9c3ltKydfJysoWydpbmNvbWUnLCdjYXNoJywnYmFsYW5jZSddW0suaW5kZXgodGFibGUpXSBpZiB0YWJsZS
+          BpbiBLIGVsc2UgJ2NhbGVuZGFyJykKICBnb29kPUZhbHNlCiAgZm9yIGF0dGVtcHQgaW4gWzEsMl06CiAgIHRyeToKICAgIHNpZ25hbC5hbGFy
+          bSgxODAgaWYgdGFibGUgbm90IGluIEsgZWxzZSA2MCkKICAgIHJlc3VsdD1mZXRjaChhayxzeW0sdGFibGUpO3NpZ25hbC5hbGFybSgwKQogIC
+          Agc3RhdHM9c2F2ZShyZXN1bHQsa2V5LHRhYmxlKQogICAgbG9nKGtleT1rZXksdGFibGU9dGFibGUsYXR0ZW1wdD1hdHRlbXB0LG9rPVRydWUs
+          KipzdGF0cykKICAgIGdvb2Q9VHJ1ZTticmVhawogICBleGNlcHQgRXhjZXB0aW9uIGFzIGV4YzoKICAgIHNpZ25hbC5hbGFybSgwKTttc2c9c3
+          RyKGV4YylbOjM1MF0KICAgIGxvZyhrZXk9a2V5LHRhYmxlPXRhYmxlLGF0dGVtcHQ9YXR0ZW1wdCxvaz1GYWxzZSxlcnJvcj1tc2cpCiAgICBp
+          ZiAnNDI5JyBpbiBtc2cgb3IgJzQwMycgaW4gbXNnOnRpbWUuc2xlZXAoNjApO2JyZWFrCiAgICBpZiBhdHRlbXB0PT0xOnRpbWUuc2xlZXAoMy
+          kKICAgZmluYWxseTpzaWduYWwuYWxhcm0oMCkKICBpZiBnb29kOmRvbmUrPTE7c3RyZWFrPTAKICBlbHNlOmZhaWx1cmVzKz0xO3N0cmVhays9
+          MQogIGlmIHN0cmVhaz49KDEyIGlmIHRhYmxlIGluIEsgZWxzZSA1KTpicmVhawogIHRpbWUuc2xlZXAoLjY1IGlmIHRhYmxlIGluIEsgZWxzZS
+          AxLjUpCiByZXN1bHQ9ZGljdChleHBlY3RlZD1sZW4odGFza3MpLHNhdmVkPWRvbmUsZmFpbGVkPWZhaWx1cmVzLG5vdF9hdHRlbXB0ZWQ9bGVu
+          KHRhc2tzKS1kb25lLWZhaWx1cmVzLGZpbmlzaGVkPXV0YygpKQogKFAvJ3N1bW1hcnkuanNvbicpLndyaXRlX3RleHQoanNvbi5kdW1wcyhyZX
+          N1bHQpKQogcHJpbnQoc2hhcmQscmVzdWx0KQogaWYgZG9uZSE9bGVuKHRhc2tzKTpwcmludCgnOjp3YXJuaW5nOjpQYXJ0aWFsIGRhdGEuIENo
+          ZWNrIHJlcXVlc3RzLmpzb25sIGFuZCBzdW1tYXJ5Lmpzb24nKQogaWYgbm90IGRvbmU6cmFpc2UgUnVudGltZUVycm9yKCdubyB2YWxpZCByZX
+          Nwb25zZSBmb3IgdGhpcyBwYXJ0aXRpb24nKQppZiBfX25hbWVfXz09J19fbWFpbl9fJzptYWluKHN5cy5hcmd2WzFdKQo=
+          BASE64
+      - name: Check collect08.py
+        shell: bash
+        run: |
+          base64 -d collect08.py.b64 > collect08.py
+          echo '4abb7bc45e790809c04ab487bce0deff0b1a8be0ba47f33292d37467f30c2be8  collect08.py' | sha256sum -c -
+
+      - name: Read historical amounts and actual disclosure calendars
+        env:
+          PART: ${{ matrix.part }}
+        shell: bash
+        run: |
+          python -m py_compile collect08.py
+          timeout 110m python -u collect08.py "$PART" > data/run.log 2>&1 || { tail -n 10 data/run.log; exit 1; }
+          cat data/summary.json
+      - name: Sign inventory
+        if: always()
+        run: |
+          mkdir -p data
+          python - <<'PY'
+          import pathlib,json,hashlib
+          d=pathlib.Path('data')
+          files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in d.iterdir() if p.is_file() and p.name!='hashes.json'}
+          (d/'hashes.json').write_text(json.dumps(files))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: CSI500_08part_${{ matrix.part }}
+          path: data/
+          if-no-files-found: error
+  combine:
+    needs: collect
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: CSI500_08part_*
+          path: bundle
+      - name: Load bundle08.py part 1
+        shell: bash
+        run: |
+          cat >bundle08.py.b64 <<'BASE64'
+          ZnJvbSBwYXRobGliIGltcG9ydCBQYXRoCmltcG9ydCBoYXNobGliLGpzb24sc3lzCnA9UGF0aCgnYnVuZGxlJyk7cC5ta2RpcihleGlzdF9vaz
+          1UcnVlKQppdGVtcz1bXTt0b3RhbHM9WzAsMCwwXTtlcnJvcnM9W10KZm9yIGtpbmQsbiBpbiBbKCdyJywxMiksKCdkJywzKV06CiBmb3IgaSBp
+          biByYW5nZShuKToKICBrPWtpbmQrc3RyKGkpO2ZvbGRlcj1wLygnQ1NJNTAwXzA4cGFydF8nK2spCiAgdHJ5OgogICBoYXNoZXM9anNvbi5sb2
+          FkcygoZm9sZGVyLydoYXNoZXMuanNvbicpLnJlYWRfdGV4dCgpKQogICBpZiBub3QgeydleHBlY3RlZC5qc29uJywnbWV0YWRhdGEuanNvbid9
+          PD1zZXQoaGFzaGVzKTpyYWlzZSBWYWx1ZUVycm9yKCdubyBtZXRhZGF0YScpCiAgIGZvciBuYW1lLHNoYSBpbiBoYXNoZXMuaXRlbXMoKToKIC
+          AgIGFzc2VydCBQYXRoKG5hbWUpLm5hbWU9PW5hbWUgYW5kIGhhc2hsaWIuc2hhMjU2KChmb2xkZXIvbmFtZSkucmVhZF9ieXRlcygpKS5oZXhk
+          aWdlc3QoKT09c2hhCiAgIHJlc3VsdHM9anNvbi5sb2FkcygoZm9sZGVyLydzdW1tYXJ5Lmpzb24nKS5yZWFkX3RleHQoKSk7aXRlbXMuYXBwZW
+          5kKGRpY3QocGFydD1rLCoqcmVzdWx0cykpCiAgIHRvdGFsc1swXSs9cmVzdWx0c1snZXhwZWN0ZWQnXTt0b3RhbHNbMV0rPXJlc3VsdHNbJ3Nh
+          dmVkJ107dG90YWxzWzJdKz1yZXN1bHRzWydub3RfYXR0ZW1wdGVkJ10KICAgcHJpbnQoayxyZXN1bHRzKQogIGV4Y2VwdCBFeGNlcHRpb24gYX
+          MgZXhjOmVycm9ycy5hcHBlbmQoW2sscmVwcihleGMpXSkKc3VtbWFyeT1kaWN0KGNoZWNrcz1pdGVtcyxmYWlsZWRfb3JfaW5jb21wbGV0ZV9w
+          YXJ0cz1lcnJvcnMscGxhbm5lZD00NTEyLHJlY2VpdmVkX3JlcXVlc3RzPXRvdGFsc1swXSxzYXZlZD10b3RhbHNbMV0sdW5zYXZlZD00NTEyLX
+          RvdGFsc1sxXSxjb21wbGV0ZT1ub3QgZXJyb3JzIGFuZCB0b3RhbHNbOjJdPT1bNDUxMiw0NTEyXSx2ZXJpZmllZF92aW50YWdlPUZhbHNlKQoo
+          cC8nYnVuZGxlX2NoZWNrLmpzb24nKS53cml0ZV90ZXh0KGpzb24uZHVtcHMoc3VtbWFyeSxpbmRlbnQ9MikpCnByaW50KHN1bW1hcnkpCmlmIG
+          Vycm9ycyBvciB0b3RhbHNbMV08NDUxMjpwcmludCgnOjp3YXJuaW5nOjpSZXRhaW4gcGFydGlhbCBidW5kbGUgYW5kIHJlYWQgYnVuZGxlX2No
+          ZWNrLmpzb24nKQppZiBub3QgdG90YWxzWzFdOnN5cy5leGl0KDEpCg==
+          BASE64
+      - name: Check bundle08.py
+        shell: bash
+        run: |
+          base64 -d bundle08.py.b64 > bundle08.py
+          echo 'aeb2cd729991ac9cffc6b17cc1a947ebd4949e0a9740be68bb06b20a4b23bda0  bundle08.py' | sha256sum -c -
+
+      - name: Check all 15 partitions
+        run: python3 bundle08.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: CSI500_finance08_results
+          path: bundle/
+          if-no-files-found: error
