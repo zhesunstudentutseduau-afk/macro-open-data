@@ -1,0 +1,406 @@
+name: USD PIT sensitivity backtest 2026-12-14
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - pit-audit-usd-20261214
+    paths:
+      - research/usd_pit_audit_20261214/**
+permissions:
+  contents: write
+concurrency:
+  group: usd-pit-sensitivity-backtest
+  cancel-in-progress: false
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: pit-audit-usd-20261214
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install pandas numpy statsmodels
+      - name: Validate PIT inputs and run matched-sample strategy tests
+        run: |
+          mkdir -p research/usd_pit_backtest_20261214
+          cat > run_usd_pit_backtest.py <<'PYTHON_SCRIPT'
+          import json, hashlib
+          from pathlib import Path
+          import numpy as np
+          import pandas as pd
+          import statsmodels.api as sm
+
+          ROOT = Path("research/historical_extension_2007_2026")
+          PIT = Path("research/usd_pit_audit_20261214")
+          OUT = Path("research/usd_pit_backtest_20261214")
+          OUT.mkdir(parents=True, exist_ok=True)
+
+          CN = [f"CN{n}_{k}" for n in (2, 5, 10) for k in ("avg", "end")]
+          US = [f"US{n}_{k}" for n in (2, 5, 10) for k in ("avg", "end")]
+          MODELS = [f"{c}-{u}" for c in CN for u in US] + ["FX_ONLY"]
+          NESTED_BASE = "CN5_end-US5_avg"
+          MIN_TRAIN = 58
+          COST = 0.1
+
+          def cum(values):
+              values = np.asarray(values, dtype=float)
+              return 100 * np.expm1(np.log1p(values / 100).sum())
+
+          def metrics(g):
+              a = g["ret"].to_numpy(dtype=float)
+              y = g["actual"].to_numpy(dtype=float)
+              wealth = np.r_[1.0, np.cumprod(1 + a / 100)]
+              diff = a - y
+              fit = sm.OLS(diff, np.ones((len(diff), 1))).fit(
+                  cov_type="HAC", cov_kwds={"maxlags": 3}, use_t=True
+              ) if len(diff) > 4 else None
+              return {
+                  "n": int(len(g)),
+                  "start": str(g.index[0]),
+                  "end": str(g.index[-1]),
+                  "return_pct": float(cum(a)),
+                  "index_pct": float(cum(y)),
+                  "excess_pp": float(cum(a) - cum(y)),
+                  "annual_mean_excess": float(12 * diff.mean()),
+                  "hac_p": float(fit.pvalues[0]) if fit is not None else np.nan,
+                  "drawdown_pct": float(100 * (wealth / np.maximum.accumulate(wealth) - 1).min()),
+                  "hit_pct": float(100 * np.mean((g["position"].to_numpy() > 0) == (y > 0))),
+                  "avg_position": float(100 * g["position"].mean()),
+              }
+
+          def load_inputs():
+              expanded_path = ROOT / "expanded_input.csv"
+              pit_path = PIT / "pit_usd_historical_feature_panel.csv"
+              checks_path = PIT / "fred_current_vs_alfred_latest.csv"
+              required = [expanded_path, ROOT / "raw" / "csi500_sina.csv", pit_path, checks_path]
+              missing = [str(p) for p in required if not p.exists()]
+              if missing:
+                  raise FileNotFoundError(f"Required input files missing: {missing}")
+
+              d = pd.read_csv(expanded_path, index_col=0)
+              d.index = pd.PeriodIndex(d.index.astype(str), freq="M")
+              if not d.index.is_monotonic_increasing or d.index.has_duplicates:
+                  raise RuntimeError("expanded_input.csv index is not unique and chronological")
+
+              panel = pd.read_csv(pit_path)
+              panel["target_month"] = pd.PeriodIndex(panel["target_month"], freq="M")
+              panel["historical_signal_month"] = pd.PeriodIndex(panel["historical_signal_month"], freq="M")
+              if panel.duplicated(["target_month", "historical_signal_month"]).any():
+                  raise RuntimeError("PIT panel has duplicate target/historical-month rows")
+
+              checks = pd.read_csv(checks_path)
+              if "exact_match_within_1e-8" not in checks.columns:
+                  raise RuntimeError("ALFRED/FRED current-vintage reconciliation field is missing")
+              flags = checks["exact_match_within_1e-8"].astype(str).str.lower().isin(["true", "1"])
+              if not flags.all():
+                  raise RuntimeError("Latest ALFRED vintage does not exactly reconcile to current FRED for every series")
+
+              fx = 100 * np.log(pd.to_numeric(d["fx"], errors="coerce")).diff()
+              new_usd = 100 * np.log(pd.to_numeric(d["usd"], errors="coerce")).diff()
+              y = pd.to_numeric(d["y"], errors="coerce").to_numpy(dtype=float)
+              if len(panel) == 0:
+                  raise RuntimeError("PIT panel is empty")
+              targets = sorted(panel["target_month"].unique())
+              expected = pd.period_range("2014-04", "2026-11", freq="M")
+              if list(targets) != list(expected):
+                  raise RuntimeError(
+                      f"Unexpected PIT target range/count: {targets[0]} to {targets[-1]}, "
+                      f"{len(targets)} targets; expected {expected[0]} to {expected[-1]}, {len(expected)}"
+                  )
+              return d, panel, fx.to_numpy(dtype=float), new_usd.to_numpy(dtype=float), y, targets
+
+          def nested_strategy(predictions, scenario):
+              p = predictions[predictions["scenario"] == scenario]
+              ret = p[p["model"] != "FX_ONLY"].pivot(index="month", columns="model", values="ret").reindex(columns=MODELS[:-1])
+              pos = p[p["model"] != "FX_ONLY"].pivot(index="month", columns="model", values="position").reindex(columns=MODELS[:-1])
+              actual = p[p["model"] == NESTED_BASE].set_index("month")["actual"].reindex(ret.index)
+              if ret.isna().any().any() or pos.isna().any().any() or actual.isna().any():
+                  raise RuntimeError(f"{scenario}: nested strategy inputs contain missing rows")
+              rec = []
+              previous_position = 0
+              for i in range(25, len(ret)):
+                  # Preserve the original expanding-history selection rule and its one-month selection lag.
+                  score = np.log1p(ret.iloc[:i-1] / 100).sum()
+                  maximum = score.max()
+                  chosen = score.index[np.flatnonzero(score >= maximum - 1e-12)[0]]
+                  current_position = int(pos.iloc[i][chosen])
+                  current_actual = float(actual.iloc[i])
+                  current_return = current_position * current_actual - COST * abs(current_position - previous_position)
+                  rec.append({
+                      "scenario": scenario,
+                      "month": ret.index[i],
+                      "selection_cutoff": ret.index[i-2],
+                      "model": chosen,
+                      "position": current_position,
+                      "actual": current_actual,
+                      "ret": current_return,
+                  })
+                  previous_position = current_position
+              return pd.DataFrame(rec)
+
+          def main():
+              d, panel, fx, new_usd, y, targets = load_inputs()
+              idx = d.index
+              if not all(c in d.columns for c in CN + US + ["fx", "usd", "y"]):
+                  raise RuntimeError("expanded_input.csv is missing one or more required macro/index fields")
+
+              # Current FX and yield-spread inputs are intentionally held fixed.
+              spread_arrays = {
+                  f"{c}-{u}": (pd.to_numeric(d[c], errors="coerce") - pd.to_numeric(d[u], errors="coerce")).diff().to_numpy(dtype=float)
+                  for c in CN for u in US
+              }
+
+              scenario_names = ["uniform_current_new_series", "current_same_series_method", "pit_asof_vintage"]
+              prediction_rows = []
+              feature_audit = []
+
+              for target in targets:
+                  pt = panel[panel["target_month"] == target].copy()
+                  if pt.empty:
+                      raise RuntimeError(f"No PIT rows for target month {target}")
+                  signal_month = target - 2
+                  if signal_month not in idx:
+                      raise RuntimeError(f"Signal month {signal_month} missing from expanded input")
+                  t = idx.get_loc(signal_month)
+                  m = idx.get_loc(target)
+                  h = np.arange(1, t-1)
+                  if len(h) < MIN_TRAIN:
+                      raise RuntimeError(f"Insufficient training history for {target}: {len(h)} < {MIN_TRAIN}")
+
+                  hist_idx = pd.PeriodIndex(pt["historical_signal_month"], freq="M")
+                  pit_map = pd.Series(pt["usd_logret_pit"].to_numpy(dtype=float), index=hist_idx)
+                  same_map = pd.Series(pt["usd_logret_current_same_series"].to_numpy(dtype=float), index=hist_idx)
+
+                  def expand_map(series):
+                      out = np.full(len(idx), np.nan, dtype=float)
+                      for month, value in series.items():
+                          if month in idx:
+                              out[idx.get_loc(month)] = value
+                      return out
+
+                  usd_vectors = {
+                      "uniform_current_new_series": new_usd,
+                      "current_same_series_method": expand_map(same_map),
+                      "pit_asof_vintage": expand_map(pit_map),
+                  }
+
+                  for scenario in scenario_names:
+                      usd = usd_vectors[scenario]
+                      if not np.isfinite(usd[t]) or not np.isfinite(usd[h]).all():
+                          raise RuntimeError(f"{scenario}: USD feature missing in training/signal rows for {target}")
+                      if not np.isfinite(fx[t]) or not np.isfinite(fx[h]).all():
+                          raise RuntimeError(f"FX feature missing in training/signal rows for {target}")
+
+                      for model in MODELS:
+                          if model == "FX_ONLY":
+                              X = np.column_stack([fx, usd])
+                          else:
+                              X = np.column_stack([fx, usd, spread_arrays[model]])
+                          if not np.isfinite(X[h]).all() or not np.isfinite(X[t]).all() or not np.isfinite(y[h+2]).all() or not np.isfinite(y[m]):
+                              raise RuntimeError(f"{scenario}/{model}: non-finite training or prediction data for {target}")
+                          design = np.column_stack([np.ones(len(h)), X[h]])
+                          beta = np.linalg.lstsq(design, y[h+2], rcond=None)[0]
+                          pred = float(np.r_[1.0, X[t]] @ beta)
+                          prediction_rows.append({
+                              "scenario": scenario,
+                              "month": target,
+                              "signal_month": signal_month,
+                              "model": model,
+                              "pred": pred,
+                              "actual": float(y[m]),
+                              "train_n": int(len(h)),
+                          })
+
+                  signal = pt[pt["historical_signal_month"] == signal_month]
+                  if len(signal) != 1:
+                      raise RuntimeError(f"{target}: expected exactly one PIT signal row, found {len(signal)}")
+                  sr = signal.iloc[0]
+                  feature_audit.append({
+                      "target_month": str(target),
+                      "signal_month": str(signal_month),
+                      "source_series": sr["source_series"],
+                      "vintage_date": sr["vintage_date"],
+                      "pit_usd_logret": float(sr["usd_logret_pit"]),
+                      "current_same_series_usd_logret": float(sr["usd_logret_current_same_series"]),
+                      "current_new_series_usd_logret": float(sr["usd_logret_current_new_series"]),
+                      "vintage_revision_pp": float(sr["pit_minus_current_same_series_pp"]),
+                      "methodology_gap_pp": float(sr["current_methodology_gap_vs_new_pp"]),
+                  })
+
+              pred = pd.DataFrame(prediction_rows)
+              pred["month"] = pd.PeriodIndex(pred["month"], freq="M")
+              pred = pred.sort_values(["scenario", "model", "month"]).reset_index(drop=True)
+              pred["position"] = (pred["pred"] > 0).astype(int)
+              pred["previous_position"] = pred.groupby(["scenario", "model"])["position"].shift(1).fillna(0)
+              pred["ret"] = pred["position"] * pred["actual"] - COST * (pred["position"] - pred["previous_position"]).abs()
+
+              expected_rows = len(targets) * len(MODELS) * len(scenario_names)
+              if len(pred) != expected_rows:
+                  raise RuntimeError(f"Prediction count mismatch: {len(pred)} != {expected_rows}")
+
+              nested_frames = [nested_strategy(pred, scenario) for scenario in scenario_names]
+              nested = pd.concat(nested_frames, ignore_index=True)
+              pred.to_csv(OUT / "usd_pit_sensitivity_monthly.csv", index=False)
+              nested.to_csv(OUT / "usd_pit_sensitivity_nested.csv", index=False)
+              pd.DataFrame(feature_audit).to_csv(OUT / "usd_pit_signal_audit.csv", index=False)
+
+              periods = [
+                  ("full_pit_sample", "2014-04", "2026-11"),
+                  ("pre_method_change", "2014-04", "2019-02"),
+                  ("post_method_change", "2019-03", "2026-11"),
+                  ("original69", "2021-03", "2026-11"),
+                  ("original44", "2023-04", "2026-11"),
+                  ("common43", "2023-05", "2026-11"),
+              ]
+              summary_rows = []
+              for scenario in scenario_names:
+                  for model, g in pred[pred["scenario"] == scenario].groupby("model"):
+                      gg = g.set_index("month").sort_index()
+                      for label, start, end in periods:
+                          sub = gg.loc[(gg.index >= pd.Period(start, "M")) & (gg.index <= pd.Period(end, "M"))]
+                          if len(sub):
+                              summary_rows.append({"scenario": scenario, "model": model, "period": label, **metrics(sub)})
+                  ng = nested[nested["scenario"] == scenario].set_index("month").sort_index()
+                  for label, start, end in periods:
+                      sub = ng.loc[(ng.index >= pd.Period(start, "M")) & (ng.index <= pd.Period(end, "M"))]
+                      if len(sub):
+                          summary_rows.append({"scenario": scenario, "model": "NESTED36", "period": label, **metrics(sub)})
+
+              summary = pd.DataFrame(summary_rows)
+              summary.to_csv(OUT / "usd_pit_sensitivity_summary.csv", index=False)
+
+              base = summary[summary["scenario"] == "uniform_current_new_series"].drop(columns=["scenario"])
+              comparisons = []
+              for scenario in ["current_same_series_method", "pit_asof_vintage"]:
+                  comp = summary[summary["scenario"] == scenario].merge(
+                      base, on=["model", "period"], suffixes=("_scenario", "_uniform"), how="inner"
+                  )
+                  comp["scenario"] = scenario
+                  comp["return_delta_vs_uniform_pp"] = comp["return_pct_scenario"] - comp["return_pct_uniform"]
+                  comp["excess_delta_vs_uniform_pp"] = comp["excess_pp_scenario"] - comp["excess_pp_uniform"]
+                  comparisons.append(comp)
+              method = summary[summary["scenario"] == "current_same_series_method"].drop(columns=["scenario"])
+              pit = summary[summary["scenario"] == "pit_asof_vintage"].drop(columns=["scenario"])
+              comp_vintage = pit.merge(method, on=["model", "period"], suffixes=("_pit", "_method"), how="inner")
+              comp_vintage["scenario"] = "pit_asof_vintage_vs_current_same_series_method"
+              comp_vintage["return_delta_pp"] = comp_vintage["return_pct_pit"] - comp_vintage["return_pct_method"]
+              comp_vintage["excess_delta_pp"] = comp_vintage["excess_pp_pit"] - comp_vintage["excess_pp_method"]
+              comparison = pd.concat(comparisons + [comp_vintage], ignore_index=True, sort=False)
+              comparison.to_csv(OUT / "usd_pit_sensitivity_comparison.csv", index=False)
+
+              top = summary[summary["period"].isin(["full_pit_sample", "post_method_change", "original69", "original44", "common43"])].copy()
+              top = top.sort_values(["scenario", "period", "excess_pp"], ascending=[True, True, False])
+              top.groupby(["scenario", "period"], sort=False).head(10).to_csv(OUT / "usd_pit_sensitivity_top10.csv", index=False)
+
+              checks = pd.read_csv(PIT / "fred_current_vs_alfred_latest.csv")
+              audit = pd.DataFrame(feature_audit)
+              manifest = {
+                  "targets": len(targets),
+                  "first_target": str(targets[0]),
+                  "last_target": str(targets[-1]),
+                  "models_per_scenario": len(MODELS),
+                  "scenarios": scenario_names,
+                  "transaction_cost_one_way_pct": COST,
+                  "minimum_training_observations": MIN_TRAIN,
+                  "pitscope": "USD index only; FX and Chinese/US yield-spread inputs remain current-vintage",
+                  "current_fred_alfred_reconciliation": checks.to_dict(orient="records"),
+                  "signal_vintage_revision_mean_abs_pp": float(audit["vintage_revision_pp"].abs().mean()),
+                  "signal_vintage_revision_max_abs_pp": float(audit["vintage_revision_pp"].abs().max()),
+                  "signal_methodology_gap_mean_abs_pp": float(audit["methodology_gap_pp"].abs().mean()),
+                  "signal_methodology_gap_max_abs_pp": float(audit["methodology_gap_pp"].abs().max()),
+                  "notes": [
+                      "All three scenarios use the same 2014-04 to 2026-11 target months.",
+                      "uniform_current_new_series reproduces the existing use of the current new broad dollar index throughout history.",
+                      "current_same_series_method uses the latest value of the historically applicable index: old goods-only before the 2019 change and new goods-and-services after.",
+                      "pit_asof_vintage uses the index vintage available at the prior-month CSI500 close for each target month.",
+                      "The original candidate set, 58-month minimum training history, t+2 target, expanding nested selector and 0.10 percentage-point one-way trading cost are preserved.",
+                      "This is not yet a full macro point-in-time test because FX and yield-spread series are still current-vintage."
+                  ]
+              }
+              (OUT / "audit_summary.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+              readme = [
+                  "# USD PIT sensitivity backtest",
+                  "",
+                  "## Matched-sample design",
+                  f"- Targets: {targets[0]} through {targets[-1]} ({len(targets)} months).",
+                  "- Same monthly target months, target t+2, and at least 58 training observations in all three scenarios.",
+                  "- The 36 yield-spread pair models and FX_ONLY comparator are preserved.",
+                  "- The expanding nested model selector is preserved; it selects using historical strategy returns available through the prior selection cutoff.",
+                  f"- One-way transaction cost: {COST:.2f} percentage points.",
+                  "",
+                  "## Three scenarios",
+                  "1. uniform_current_new_series: current new broad USD index used across the entire historical sample.",
+                  "2. current_same_series_method: latest current values, but old goods-only index before the 2019 methodology change and new goods-and-services index thereafter.",
+                  "3. pit_asof_vintage: historical index definition plus the latest ALFRED vintage available on each target's execution date.",
+                  "",
+                  "## Interpretation",
+                  "- Scenario 2 minus scenario 1 isolates the historical index-definition/methodology effect, subject to the unchanged FX and yield inputs.",
+                  "- Scenario 3 minus scenario 2 isolates USD-index vintage-revision effects, subject to the unchanged FX and yield inputs.",
+                  "- Scenario 3 is a partial PIT test, not a full PIT backtest. FX and Chinese/US yield-spread features remain current-vintage.",
+                  "- Compare matched target windows only. The 2014-04 to 2026-11 sample is shorter than the existing 2012-03 to 2026-11 extension.",
+                  "",
+                  "## Outputs",
+                  "- usd_pit_sensitivity_monthly.csv: all monthly candidate strategy predictions and returns.",
+                  "- usd_pit_sensitivity_nested.csv: expanding nested-selector returns.",
+                  "- usd_pit_sensitivity_summary.csv: full metrics by scenario/model/period.",
+                  "- usd_pit_sensitivity_comparison.csv: matched-sample performance deltas.",
+                  "- usd_pit_sensitivity_top10.csv: top ten by cumulative excess for each selected scenario/window.",
+                  "- usd_pit_signal_audit.csv: per-target signal values and vintages.",
+                  "- audit_summary.json: run parameters and feature revision diagnostics.",
+                  "",
+                  "No existing strategy code, source data, or historical research output is overwritten."
+              ]
+              (OUT / "README.md").write_text("\n".join(readme) + "\n", encoding="utf-8")
+
+              for f in sorted(OUT.glob("*.csv")):
+                  if f.stat().st_size == 0:
+                      raise RuntimeError(f"Unexpected empty output: {f}")
+              manifest_file = {
+                  "created_utc": pd.Timestamp.utcnow().isoformat(),
+                  "files": {
+                      f.name: {
+                          "bytes": f.stat().st_size,
+                          "sha256": hashlib.sha256(f.read_bytes()).hexdigest()
+                      }
+                      for f in sorted(OUT.glob("*")) if f.is_file() and f.name != "manifest.json"
+                  }
+              }
+              (OUT / "manifest.json").write_text(json.dumps(manifest_file, indent=2), encoding="utf-8")
+              print(json.dumps({
+                  "targets": len(targets),
+                  "models_per_scenario": len(MODELS),
+                  "scenario_names": scenario_names,
+                  "output_rows": len(pred),
+                  "nested_rows": len(nested),
+                  "summary_rows": len(summary),
+                  "mean_abs_signal_vintage_revision_pp": manifest["signal_vintage_revision_mean_abs_pp"],
+                  "mean_abs_signal_methodology_gap_pp": manifest["signal_methodology_gap_mean_abs_pp"],
+              }, indent=2))
+
+          if __name__ == "__main__":
+              main()
+          PYTHON_SCRIPT
+          python -m py_compile run_usd_pit_backtest.py
+          python run_usd_pit_backtest.py
+      - name: Upload sensitivity results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: USD-PIT-sensitivity-backtest-20261214
+          path: research/usd_pit_backtest_20261214/
+          if-no-files-found: warn
+      - name: Commit verified sensitivity outputs to research branch
+        if: success()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research/usd_pit_backtest_20261214/
+          if ! git diff --cached --quiet; then
+            git commit -m 'Add matched-sample USD PIT sensitivity backtest'
+            git push
+          fi
