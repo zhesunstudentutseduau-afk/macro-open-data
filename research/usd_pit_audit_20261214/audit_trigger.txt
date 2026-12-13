@@ -1,1 +1,3 @@
 Run the USD PIT audit using the latest workflow revision. This is an execution trigger, not research data.
+
+Rerun after replacing the remaining FRED graph CSV request with the authenticated FRED observations API. Trigger revision 2.
