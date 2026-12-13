@@ -252,7 +252,7 @@ jobs:
               current_snapshot_date = pd.Timestamp.now(tz="UTC").date().isoformat()
               old_dates = sorted(
                   {dt.date().isoformat() for dt, sid in execution_by_target.values() if sid == "TWEXBMTH"}
-                  | {"2015-06-01", "2016-06-01", "2019-03-01", current_snapshot_date}
+                  | {"2015-06-01", "2016-06-01", "2019-03-01", "2019-03-29", current_snapshot_date}
               )
               new_dates = sorted(
                   {dt.date().isoformat() for dt, sid in execution_by_target.values() if sid == "TWEXBGSMTH"}
@@ -303,8 +303,64 @@ jobs:
               g5 = pd.DataFrame(g5_rows)
               g5.to_csv(OUT / "official_g5_release_crosschecks.csv", index=False)
 
-              # Map official G.5 report observations to the ALFRED snapshot available on each report date.
+              # Compare each official G.5 release with both the latest sampled ALFRED
+              # snapshot on/before release and the first sampled snapshot on/after release
+              # that contains the observation. A later sampled match does not establish
+              # the exact intraday time when FRED ingested or revised the observation.
               cross = []
+
+              def append_g5_crosscheck(sid, report_date, obs, g5_value, label=None):
+                  sampled_before = [
+                      d for d in vintage_dates[sid]
+                      if pd.Timestamp(d) <= report_date
+                  ]
+                  before_date = max(sampled_before) if sampled_before else None
+                  before_col = f"{sid}_{before_date.replace('-', '')}" if before_date else None
+                  before_value = (
+                      matrices[sid].loc[obs, before_col]
+                      if before_col and obs in matrices[sid].index else np.nan
+                  )
+
+                  after_dates = [
+                      d for d in vintage_dates[sid]
+                      if pd.Timestamp(d) >= report_date
+                  ]
+                  first_nonmissing_date, first_nonmissing_value = None, np.nan
+                  for candidate in after_dates:
+                      candidate_col = f"{sid}_{candidate.replace('-', '')}"
+                      candidate_value = (
+                          matrices[sid].loc[obs, candidate_col]
+                          if obs in matrices[sid].index else np.nan
+                      )
+                      if pd.notna(candidate_value):
+                          first_nonmissing_date = candidate
+                          first_nonmissing_value = float(candidate_value)
+                          break
+
+                  cross.append({
+                      "series_id": sid,
+                      "release_date": report_date.date().isoformat(),
+                      "observation_month": label or str(obs),
+                      "g5_official_value": float(g5_value),
+                      "snapshot_on_or_before_release": before_date,
+                      "alfred_value_on_or_before_release": float(before_value) if pd.notna(before_value) else np.nan,
+                      "difference_on_or_before_release": float(before_value - g5_value) if pd.notna(before_value) else np.nan,
+                      "first_sampled_snapshot_on_or_after_release_with_value": first_nonmissing_date,
+                      "alfred_value_first_sampled_after_release": first_nonmissing_value,
+                      "difference_first_sampled_after_release": (
+                          float(first_nonmissing_value - g5_value)
+                          if np.isfinite(first_nonmissing_value) else np.nan
+                      ),
+                      "sampled_days_after_release": (
+                          int((pd.Timestamp(first_nonmissing_date) - report_date).days)
+                          if first_nonmissing_date else np.nan
+                      ),
+                      "exact_match_first_sampled_after_release": (
+                          bool(abs(first_nonmissing_value - g5_value) <= 1e-8)
+                          if np.isfinite(first_nonmissing_value) else False
+                      ),
+                  })
+
               for row in g5_rows:
                   report_date = pd.Timestamp(row["release_date"])
                   obs = pd.Period(row["observation_month"], freq="M")
@@ -313,44 +369,28 @@ jobs:
                       ("TWEXBGSMTH", "new_broad_current"),
                   ]:
                       g5_value = row[field]
-                      if not np.isfinite(g5_value):
-                          continue
-                      eligible = [d for d in vintage_dates[sid] if pd.Timestamp(d) <= report_date]
-                      if not eligible:
-                          cross.append({
-                              "series_id": sid, "release_date": row["release_date"],
-                              "observation_month": str(obs), "g5_value": g5_value,
-                              "alfred_snapshot_asof": None, "alfred_value": np.nan, "difference": np.nan
-                          })
-                          continue
-                      chosen = max(eligible)
-                      col = f"{sid}_{chosen.replace('-', '')}"
-                      alfred_value = matrices[sid].loc[obs, col] if obs in matrices[sid].index else np.nan
-                      cross.append({
-                          "series_id": sid, "release_date": row["release_date"],
-                          "observation_month": str(obs), "g5_value": g5_value,
-                          "alfred_snapshot_asof": chosen, "alfred_value": alfred_value,
-                          "difference": float(alfred_value - g5_value) if pd.notna(alfred_value) else np.nan
-                      })
-                  # Explicitly test the May 2015 value one year later, shown in the G.5 comparison column.
-                  if row["observation_month"] == "2016-05" and np.isfinite(row["old_goods_only_year_ago"]):
-                      sid = "TWEXBMTH"
-                      eligible = [d for d in vintage_dates[sid] if pd.Timestamp(d) <= report_date]
-                      chosen = max(eligible) if eligible else None
-                      col = f"{sid}_{chosen.replace('-', '')}" if chosen else None
-                      val = matrices[sid].loc[pd.Period("2015-05", "M"), col] if col else np.nan
-                      cross.append({
-                          "series_id": sid, "release_date": row["release_date"],
-                          "observation_month": "2015-05 (year-ago comparator)",
-                          "g5_value": row["old_goods_only_year_ago"],
-                          "alfred_snapshot_asof": chosen, "alfred_value": val,
-                          "difference": float(val - row["old_goods_only_year_ago"]) if pd.notna(val) else np.nan
-                      })
-              pd.DataFrame(cross).to_csv(OUT / "g5_vs_alfred_asof_crosscheck.csv", index=False)
+                      if np.isfinite(g5_value):
+                          append_g5_crosscheck(sid, report_date, obs, g5_value)
 
+                  # Explicitly test the May 2015 value one year earlier, shown in the
+                  # June 2016 G.5 comparison column.
+                  if row["observation_month"] == "2016-05" and np.isfinite(row["old_goods_only_year_ago"]):
+                      append_g5_crosscheck(
+                          "TWEXBMTH",
+                          report_date,
+                          pd.Period("2015-05", "M"),
+                          row["old_goods_only_year_ago"],
+                          label="2015-05 (year-ago comparator)"
+                      )
+
+              g5_cross = pd.DataFrame(cross)
+              g5_cross.to_csv(OUT / "g5_vs_alfred_asof_crosscheck.csv", index=False)
+              g5_exact_after = int(g5_cross["exact_match_first_sampled_after_release"].sum())
+              g5_comparable_after = int(g5_cross["alfred_value_first_sampled_after_release"].notna().sum())
               # Construct the historical feature matrix using the vintage actually available at each
-              # prior-close execution date. Before 2019-02-04 the live definition was goods-only;
-              # from 2019-02-04 onward the new broad goods-and-services index was available.
+              # prior-close execution date. Use the old goods-only series until the first
+              # new-method monthly G.5 publication on 2019-03-01; use the new broad series
+              # from the next monthly execution date onward.
               expanded = pd.read_csv(expanded_path, index_col=0)
               expanded.index = pd.PeriodIndex(expanded.index.astype(str), freq="M")
               current_usd_logret = {
@@ -452,7 +492,9 @@ jobs:
                   "old_method_mean_abs_gap_vs_new_pp": float(old_train["current_methodology_gap_vs_new_pp"].abs().mean()),
                   "old_method_max_abs_gap_vs_new_pp": float(old_train["current_methodology_gap_vs_new_pp"].abs().max()),
                   "old_method_sign_flips_vs_new": int(old_train["current_methodology_sign_changed_vs_new"].fillna(False).sum()),
-                  "note": "USD-only PIT panel. Vintage revisions are compared within the same series. The separate methodology gap compares the old goods-only series with the current new goods-and-services series. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
+                  "g5_release_crosschecks_with_first_sampled_after_release_value": g5_comparable_after,
+                  "g5_release_crosschecks_exact_matches_first_sampled_after_release": g5_exact_after,
+                  "note": "USD-only PIT panel. Vintage revisions are compared within the same series. The separate methodology gap compares the old goods-only series with the current new goods-and-services series. Official G.5 checks report both the release-date-side snapshot and the first sampled later snapshot containing the value; the latter does not establish the exact intraday FRED ingestion time. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
               }
               (OUT / "audit_summary.json").write_text(json.dumps(comparison, indent=2), encoding="utf-8")
 
@@ -494,7 +536,7 @@ jobs:
                   "- pit_usd_historical_feature_panel.csv: as-of historical feature values for every target-month fit.",
                   "- pit_usd_prediction_signal_comparison.csv: prediction-row feature comparison.",
                   "- all_observation_snapshot_detail.csv: observation-level changes across sampled decision-date snapshots.",
-                  "- official_g5_release_crosschecks.csv and g5_vs_alfred_asof_crosscheck.csv: independent official-release checks.",
+                  "- official_g5_release_crosschecks.csv and g5_vs_alfred_asof_crosscheck.csv: official G.5 values compared with the nearest sampled ALFRED snapshots before and after release; later sampled matches do not establish intraday FRED ingestion time.",
                   "- fred_current_vs_alfred_latest.csv: current-date ALFRED snapshot versus current FRED comparison.",
                   "",
                   "No strategy parameters or original research files were modified."
