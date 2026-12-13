@@ -10,7 +10,7 @@ permissions:
   contents: write
 concurrency:
   group: usd-pit-audit-20261214-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -179,7 +179,7 @@ jobs:
                   if len(execution_dates) == 0:
                       raise RuntimeError(f"No CSI500 trading date found for execution month {execution_month}")
                   execution_date = execution_dates.max()
-                  sid = "TWEXBMTH" if execution_date < pd.Timestamp("2019-02-04") else "TWEXBGSMTH"
+                  sid = "TWEXBMTH" if execution_date < pd.Timestamp("2019-03-01") else "TWEXBGSMTH"
                   execution_by_target[target] = (execution_date, sid)
 
               current_snapshot_date = pd.Timestamp.now(tz="UTC").date().isoformat()
@@ -396,13 +396,13 @@ jobs:
                   f"- Strict target months: {targets[0]} to {targets[-1]} ({len(targets)} monthly targets).",
                   "- Execution date: last CSI500 trading day of the month immediately before the target month (prior-close convention).",
                   "- Feature month: target month minus two months.",
-                  "- Before 2019-02-04: TWEXBMTH (goods-only broad dollar index).",
-                  "- From 2019-02-04: TWEXBGSMTH (new broad goods-and-services index).",
+                  "- Before the first new-method monthly G.5 release on 2019-03-01: TWEXBMTH (goods-only broad dollar index).",
+                  "- From the 2019-03-01 monthly release onward: TWEXBGSMTH (new broad goods-and-services index).",
                   "- Each historical training observation is recomputed from the ALFRED as-of snapshot requested at that target execution date.",
                   "",
                   "## Important limitation",
                   "- The strict target sample starts in April 2014; its first decision-date snapshot is 2014-03-31. The 2007-2014 segment remains outside the strict PIT comparison.",
-                  "- The monthly as-of snapshots are requested directly for each execution date; this is not a complete daily archive of every intervening data revision.",
+                  "- The Fed methodology change took effect on 2019-02-04, but this monthly strategy switches to the new monthly series only after its first G.5 monthly publication on 2019-03-01. The snapshots are requested directly for each execution date; this is not a complete daily archive of every intervening data revision.",
                   "- This is a USD-only PIT reconstruction. FX and yield-spread inputs have not yet been converted to historical vintages.",
                   "",
                   "## Results",
