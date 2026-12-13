@@ -7,11 +7,11 @@
   "end": "2026-11-01",
   "retrieval_method": "FRED API v1 fred/series/observations with output_type=2 and vintage_dates; ALFRED as-of snapshots at each prior-month CSI500 execution date, selected G.5 release dates, and the current snapshot",
   "official_crosscheck": "Federal Reserve G.5 historical releases",
-  "created_utc": "2026-12-13T21:47:20.487788+00:00",
+  "created_utc": "2026-12-13T21:51:58.749003+00:00",
   "files": {
     "README.md": {
-      "bytes": 3074,
-      "sha256": "6fb5d3c424a24c9cfab9e1e2aa6c83d6d31ce883a6fc2aeb47500fa0bb695f4e"
+      "bytes": 3203,
+      "sha256": "4715895fa860f6d7c545b0840e2d05a506db1fb751ed0a1af1e17ad9b64f494b"
     },
     "TWEXBGSMTH_asof_snapshot_matrix.csv": {
       "bytes": 162188,
@@ -22,32 +22,32 @@
       "sha256": "9339a2a7c424af04f2250456e5e5078716ed806a9576ffccead4941e47f52e23"
     },
     "TWEXBMTH_asof_snapshot_matrix.csv": {
-      "bytes": 69322,
-      "sha256": "b8195bead61a4ab92cb08ee2c9abb3e4e32bbcf17643fdb35cb1293fb304f34d"
+      "bytes": 70616,
+      "sha256": "e44dd678f0be1e91337d70fe729cae1f0b9b69e4febd2d39d705746c73f52b54"
     },
     "TWEXBMTH_observation_snapshot_detail.csv": {
       "bytes": 14809,
-      "sha256": "1496e68ba8689b2be8a295aa1d8b9ef86fff9c8e8c5b364ebdfa68b59c02e7e5"
+      "sha256": "542f8e8073f48268faafdfdc8b15b0650b147a7bf9b58ed2b72776b78c4b6b5d"
     },
     "all_observation_snapshot_detail.csv": {
       "bytes": 37849,
-      "sha256": "b29658f1121136e3851b289f7abafd16bb4a6bf00ee10d64156499f5ab5a5ad7"
+      "sha256": "99b8185901a73e817fa263e9d797110ca4ac287198093f2a229ee5e722b1b462"
     },
     "audit_summary.json": {
-      "bytes": 1268,
-      "sha256": "ec7eadf162ca501043db84ce5cebb75e9905e357c12f3b82eaef9ae559544ad5"
+      "bytes": 1603,
+      "sha256": "c9508e325e1d2fc69c5c9deedcb25a52d3d1df0171e68ed96ec05dc725a7dbb6"
     },
     "audit_trigger.txt": {
-      "bytes": 233,
-      "sha256": "ca9e0dc112e67cda9cdcda1d6802f3031f66b43aed9149643b499397b6d0d87f"
+      "bytes": 370,
+      "sha256": "95f527fb1928c31484a0278be2cc3f91630e684309114b222d58f59b3663d73d"
     },
     "fred_current_vs_alfred_latest.csv": {
       "bytes": 289,
       "sha256": "d7008d139a505521fd9d60fad3f2ce64970ea148829667068aa8d1804f3b828f"
     },
     "g5_vs_alfred_asof_crosscheck.csv": {
-      "bytes": 480,
-      "sha256": "7810c90befd3bd644e05a310f1539c8cf73e0bcdd0a151947f6a5c5f10199d80"
+      "bytes": 965,
+      "sha256": "4935d502c9eabb599a85171dd80b1accbaab4662125ca28eed4eef03484dae21"
     },
     "official_g5_release_crosschecks.csv": {
       "bytes": 502,

@@ -35,7 +35,7 @@
 - pit_usd_historical_feature_panel.csv: as-of historical feature values for every target-month fit.
 - pit_usd_prediction_signal_comparison.csv: prediction-row feature comparison.
 - all_observation_snapshot_detail.csv: observation-level changes across sampled decision-date snapshots.
-- official_g5_release_crosschecks.csv and g5_vs_alfred_asof_crosscheck.csv: independent official-release checks.
+- official_g5_release_crosschecks.csv and g5_vs_alfred_asof_crosscheck.csv: official G.5 values compared with the nearest sampled ALFRED snapshots before and after release; later sampled matches do not establish intraday FRED ingestion time.
 - fred_current_vs_alfred_latest.csv: current-date ALFRED snapshot versus current FRED comparison.
 
 No strategy parameters or original research files were modified.

@@ -18,5 +18,7 @@
   "old_method_mean_abs_gap_vs_new_pp": 0.08599500763612175,
   "old_method_max_abs_gap_vs_new_pp": 0.9582394376443482,
   "old_method_sign_flips_vs_new": 78,
-  "note": "USD-only PIT panel. Vintage revisions are compared within the same series. The separate methodology gap compares the old goods-only series with the current new goods-and-services series. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
+  "g5_release_crosschecks_with_first_sampled_after_release_value": 6,
+  "g5_release_crosschecks_exact_matches_first_sampled_after_release": 4,
+  "note": "USD-only PIT panel. Vintage revisions are compared within the same series. The separate methodology gap compares the old goods-only series with the current new goods-and-services series. Official G.5 checks report both the release-date-side snapshot and the first sampled later snapshot containing the value; the latter does not establish the exact intraday FRED ingestion time. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
 }

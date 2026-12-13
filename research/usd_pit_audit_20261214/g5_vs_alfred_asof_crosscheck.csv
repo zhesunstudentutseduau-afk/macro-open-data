@@ -1,7 +1,7 @@
-series_id,release_date,observation_month,g5_value,alfred_snapshot_asof,alfred_value,difference
-TWEXBMTH,2015-06-01,2015-05,114.2279,2015-06-01,114.2279,0.0
-TWEXBMTH,2016-06-01,2016-05,120.7668,2016-06-01,120.7122,-0.05460000000000775
-TWEXBMTH,2016-06-01,2015-05 (year-ago comparator),114.1961,2016-06-01,114.1961,0.0
-TWEXBMTH,2019-03-01,2019-02,126.8192,2019-03-01,,
-TWEXBGSMTH,2019-03-01,2019-02,114.4205,2019-03-01,,
-TWEXBGSMTH,2026-03-02,2026-02,117.906,2026-03-02,117.906,0.0
+series_id,release_date,observation_month,g5_official_value,snapshot_on_or_before_release,alfred_value_on_or_before_release,difference_on_or_before_release,first_sampled_snapshot_on_or_after_release_with_value,alfred_value_first_sampled_after_release,difference_first_sampled_after_release,sampled_days_after_release,exact_match_first_sampled_after_release
+TWEXBMTH,2015-06-01,2015-05,114.2279,2015-06-01,114.2279,0.0,2015-06-01,114.2279,0.0,0,True
+TWEXBMTH,2016-06-01,2016-05,120.7668,2016-06-01,120.7122,-0.05460000000000775,2016-06-01,120.7122,-0.05460000000000775,0,False
+TWEXBMTH,2016-06-01,2015-05 (year-ago comparator),114.1961,2016-06-01,114.1961,0.0,2016-06-01,114.1961,0.0,0,True
+TWEXBMTH,2019-03-01,2019-02,126.8192,2019-03-01,,,2019-03-29,126.8096,-0.009599999999991837,28,False
+TWEXBGSMTH,2019-03-01,2019-02,114.4205,2019-03-01,,,2019-03-29,114.4205,0.0,28,True
+TWEXBGSMTH,2026-03-02,2026-02,117.906,2026-03-02,117.906,0.0,2026-03-02,117.906,0.0,0,True
