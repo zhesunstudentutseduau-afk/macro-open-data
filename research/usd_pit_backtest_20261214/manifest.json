@@ -1,0 +1,37 @@
+{
+  "created_utc": "2026-12-13T21:55:05.620859+00:00",
+  "files": {
+    "README.md": {
+      "bytes": 2076,
+      "sha256": "66418eb4c65ea7323e80160a7d024a209a852a282f91749ff3478bae1a89d5a1"
+    },
+    "audit_summary.json": {
+      "bytes": 2134,
+      "sha256": "9aa9ae23d87212ab894bc5a5b567c2aa4ecf419ebc034abea941b48832c279db"
+    },
+    "usd_pit_sensitivity_comparison.csv": {
+      "bytes": 300289,
+      "sha256": "07d619ca93362d1cf50315d6ebc41ed67739d6250fe01e08dc9dc052d8429763"
+    },
+    "usd_pit_sensitivity_monthly.csv": {
+      "bytes": 2017784,
+      "sha256": "35b36d39b787c4a8ad6ae004ec9b8f8aaa670786e663aa893c6a5cda39325804"
+    },
+    "usd_pit_sensitivity_nested.csv": {
+      "bytes": 34751,
+      "sha256": "e7af2281f5fc0af3b31c6827ac76604e3a1660674d2a3296580031ec45948208"
+    },
+    "usd_pit_sensitivity_summary.csv": {
+      "bytes": 151506,
+      "sha256": "2860b3743ff4d16c77941a4b8ba832b3ef3f6728cc833de871f1ed960ec8c1c2"
+    },
+    "usd_pit_sensitivity_top10.csv": {
+      "bytes": 32909,
+      "sha256": "5606ef43610155aada083172b2a310a80edc823acf9dd2d255765edf7a099dce"
+    },
+    "usd_pit_signal_audit.csv": {
+      "bytes": 19324,
+      "sha256": "0e097f9ac679b34ebec694925fa19b86371c310ce23ae0d71313663813345be3"
+    }
+  }
+}

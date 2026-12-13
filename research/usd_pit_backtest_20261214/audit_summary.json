@@ -1,0 +1,48 @@
+{
+  "targets": 152,
+  "first_target": "2014-04",
+  "last_target": "2026-11",
+  "models_per_scenario": 37,
+  "scenarios": [
+    "uniform_current_new_series",
+    "current_same_series_method",
+    "pit_asof_vintage"
+  ],
+  "transaction_cost_one_way_pct": 0.1,
+  "minimum_training_observations": 58,
+  "pitscope": "USD index only; FX and Chinese/US yield-spread inputs remain current-vintage",
+  "current_fred_alfred_reconciliation": [
+    {
+      "series_id": "TWEXBMTH",
+      "latest_alfred_snapshot_asof": "2026-12-13",
+      "latest_snapshot_observations": 156,
+      "fred_current_observations": 156,
+      "overlap_observations": 156,
+      "max_abs_diff_vs_fred_current": 0.0,
+      "mean_abs_diff_vs_fred_current": 0.0,
+      "exact_match_within_1e-8": true
+    },
+    {
+      "series_id": "TWEXBGSMTH",
+      "latest_alfred_snapshot_asof": "2026-12-13",
+      "latest_snapshot_observations": 239,
+      "fred_current_observations": 239,
+      "overlap_observations": 239,
+      "max_abs_diff_vs_fred_current": 0.0,
+      "mean_abs_diff_vs_fred_current": 0.0,
+      "exact_match_within_1e-8": true
+    }
+  ],
+  "signal_vintage_revision_mean_abs_pp": 0.031018775993315418,
+  "signal_vintage_revision_max_abs_pp": 0.8981048526621294,
+  "signal_methodology_gap_mean_abs_pp": 0.03667389262383034,
+  "signal_methodology_gap_max_abs_pp": 0.9582394376443482,
+  "notes": [
+    "All three scenarios use the same 2014-04 to 2026-11 target months.",
+    "uniform_current_new_series reproduces the existing use of the current new broad dollar index throughout history.",
+    "current_same_series_method uses the latest value of the historically applicable index: old goods-only before the 2019 change and new goods-and-services after.",
+    "pit_asof_vintage uses the index vintage available at the prior-month CSI500 close for each target month.",
+    "The original candidate set, 58-month minimum training history, t+2 target, expanding nested selector and 0.10 percentage-point one-way trading cost are preserved.",
+    "This is not yet a full macro point-in-time test because FX and yield-spread series are still current-vintage."
+  ]
+}
