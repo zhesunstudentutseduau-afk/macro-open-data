@@ -9,7 +9,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: usd-pit-audit-20261214-\${{ github.ref }}
+  group: usd-pit-audit-20261214-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   audit:
@@ -61,9 +61,9 @@ jobs:
 
           def normalize_date(value):
               value = str(value).strip()
-              if re.fullmatch(r"\\d{8}", value):
+              if re.fullmatch(r"\d{8}", value):
                   return f"{value[:4]}-{value[4:6]}-{value[6:8]}"
-              if re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", value):
+              if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
                   return value
               return None
 
@@ -78,7 +78,7 @@ jobs:
                       if d:
                           dates.add(d)
                       else:
-                          match = re.search(r"\\b(20\\d{2}-\\d{2}-\\d{2})\\b", str(candidate))
+                          match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", str(candidate))
                           if match:
                               dates.add(match.group(1))
               if len(dates) < 5:
@@ -174,19 +174,19 @@ jobs:
           def parse_g5_release(url):
               html = get_text(url, delay=1.0)
               text = BeautifulSoup(html, "html.parser").get_text(" ", strip=True)
-              release = re.search(r"Release Date:\\s*([A-Za-z]+\\s+\\d{1,2},\\s+\\d{4})", text, re.I)
+              release = re.search(r"Release Date:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})", text, re.I)
               observation = re.search(
-                  r"table below shows the average rates of exchange in\\s+([A-Za-z]+)\\s+(\\d{4})",
+                  r"table below shows the average rates of exchange in\s+([A-Za-z]+)\s+(\d{4})",
                   text, re.I
               )
               if not release or not observation:
                   raise RuntimeError(f"Could not parse G.5 release date/observation month from {url}")
               obs_period = pd.Period(f"{observation.group(1)} {observation.group(2)}", freq="M")
               def row_values(pattern):
-                  match = re.search(pattern + r"\\s+([0-9]+(?:\\.[0-9]+)?(?:\\s+[0-9]+(?:\\.[0-9]+)?){0,3})", text, re.I)
-                  return [float(x) for x in re.findall(r"[0-9]+(?:\\.[0-9]+)?", match.group(1))] if match else []
-              old_vals = row_values(r"1\\)\\s*BROAD\\s+JAN97=100")
-              new_vals = row_values(r"1\\)\\s*BROAD\\s+JAN06=100")
+                  match = re.search(pattern + r"\s+([0-9]+(?:\.[0-9]+)?(?:\s+[0-9]+(?:\.[0-9]+)?){0,3})", text, re.I)
+                  return [float(x) for x in re.findall(r"[0-9]+(?:\.[0-9]+)?", match.group(1))] if match else []
+              old_vals = row_values(r"\d+\)\s*BROAD(?:\s*-\s*goods only)?\s+JAN97=100")
+              new_vals = row_values(r"1\)\s*BROAD\s+JAN06=100")
               return {
                   "url": url,
                   "release_date": pd.to_datetime(release.group(1)).date().isoformat(),
@@ -198,7 +198,7 @@ jobs:
               }
 
           def main():
-              matrices, vintage_dates = {}, {}
+              matrices, vintage_dates, current_series = {}, {}, {}
               revision_tables = []
               current_checks = []
               for sid in SERIES:
@@ -209,6 +209,7 @@ jobs:
                   revision_tables.append(summarize_revisions(sid, matrix))
 
                   current = fetch_fred_current(sid)
+                  current_series[sid] = current
                   latest_col = matrix.columns[-1]
                   latest = matrix[latest_col]
                   common = latest.index.intersection(current.index)
@@ -295,8 +296,10 @@ jobs:
               daily_dates = pd.DatetimeIndex(pd.to_datetime(daily["date"]).dropna().unique()).sort_values()
               expanded = pd.read_csv(expanded_path, index_col=0)
               expanded.index = pd.PeriodIndex(expanded.index.astype(str), freq="M")
-              current_usd_logret = 100 * np.log(pd.to_numeric(expanded["usd"], errors="coerce")).diff()
-
+              current_usd_logret = {
+                  sid: 100 * np.log(values.where(values > 0)).diff()
+                  for sid, values in current_series.items()
+              }
               panel_rows, signal_rows, coverage_rows = [], [], []
               targets = pd.period_range("2014-04", "2026-11", freq="M")
               for target in targets:
@@ -323,7 +326,8 @@ jobs:
                           f"asof={execution_date.date()}, series={sid}, vintage={chosen}"
                       )
                   signal_value = float(pit_logret.loc[signal_month])
-                  current_value = float(current_usd_logret.get(signal_month, np.nan))
+                  current_same_series = float(current_usd_logret[sid].get(signal_month, np.nan))
+                  current_new_series = float(current_usd_logret["TWEXBGSMTH"].get(signal_month, np.nan))
                   signal_rows.append({
                       "target_month": str(target),
                       "execution_date": execution_date.date().isoformat(),
@@ -331,16 +335,20 @@ jobs:
                       "source_series": sid,
                       "vintage_date": chosen,
                       "usd_logret_pit": signal_value,
-                      "usd_logret_current_new_series": current_value,
-                      "pit_minus_current_pp": signal_value - current_value if np.isfinite(current_value) else np.nan,
-                      "signal_sign_changed": bool(np.sign(signal_value) != np.sign(current_value)) if np.isfinite(current_value) else None,
+                      "usd_logret_current_same_series": current_same_series,
+                      "pit_minus_current_same_series_pp": signal_value - current_same_series if np.isfinite(current_same_series) else np.nan,
+                      "same_series_vintage_sign_changed": bool(np.sign(signal_value) != np.sign(current_same_series)) if np.isfinite(current_same_series) else None,
+                      "usd_logret_current_new_series": current_new_series,
+                      "current_methodology_gap_vs_new_pp": current_same_series - current_new_series if np.isfinite(current_same_series) and np.isfinite(current_new_series) else np.nan,
+                      "current_methodology_sign_changed_vs_new": bool(np.sign(current_same_series) != np.sign(current_new_series)) if np.isfinite(current_same_series) and np.isfinite(current_new_series) else None,
                   })
                   valid_history = pit_logret.loc[
                       (pit_logret.index >= pd.Period("2007-02", "M")) &
                       (pit_logret.index <= signal_month)
                   ]
                   for hist_month, pit_value in valid_history.items():
-                      cur_value = float(current_usd_logret.get(hist_month, np.nan))
+                      cur_same = float(current_usd_logret[sid].get(hist_month, np.nan))
+                      cur_new = float(current_usd_logret["TWEXBGSMTH"].get(hist_month, np.nan))
                       panel_rows.append({
                           "target_month": str(target),
                           "execution_date": execution_date.date().isoformat(),
@@ -349,8 +357,12 @@ jobs:
                           "source_series": sid,
                           "vintage_date": chosen,
                           "usd_logret_pit": float(pit_value) if pd.notna(pit_value) else np.nan,
-                          "usd_logret_current_new_series": cur_value,
-                          "pit_minus_current_pp": float(pit_value - cur_value) if pd.notna(pit_value) and np.isfinite(cur_value) else np.nan,
+                          "usd_logret_current_same_series": cur_same,
+                          "pit_minus_current_same_series_pp": float(pit_value - cur_same) if pd.notna(pit_value) and np.isfinite(cur_same) else np.nan,
+                          "same_series_vintage_sign_changed": bool(np.sign(pit_value) != np.sign(cur_same)) if pd.notna(pit_value) and np.isfinite(cur_same) else None,
+                          "usd_logret_current_new_series": cur_new,
+                          "current_methodology_gap_vs_new_pp": cur_same - cur_new if np.isfinite(cur_same) and np.isfinite(cur_new) else np.nan,
+                          "current_methodology_sign_changed_vs_new": bool(np.sign(cur_same) != np.sign(cur_new)) if np.isfinite(cur_same) and np.isfinite(cur_new) else None,
                           "is_training_observation": bool(hist_month <= signal_month - 2),
                           "is_prediction_signal": bool(hist_month == signal_month),
                       })
@@ -370,22 +382,28 @@ jobs:
               pd.DataFrame(coverage_rows).to_csv(OUT / "pit_usd_monthly_vintage_coverage.csv", index=False)
 
               train = panel[panel["is_training_observation"]]
+              old_train = train[train["source_series"] == "TWEXBMTH"]
               comparison = {
                   "strict_backtest_targets": int(len(signals)),
                   "first_target_month": str(targets[0]),
                   "last_target_month": str(targets[-1]),
                   "old_series_targets": int((signals["source_series"] == "TWEXBMTH").sum()),
                   "new_series_targets": int((signals["source_series"] == "TWEXBGSMTH").sum()),
-                  "prediction_signal_sign_flips_vs_current_new_series": int(signals["signal_sign_changed"].fillna(False).sum()),
-                  "prediction_signal_mean_abs_diff_pp": float(signals["pit_minus_current_pp"].abs().mean()),
-                  "prediction_signal_max_abs_diff_pp": float(signals["pit_minus_current_pp"].abs().max()),
+                  "prediction_signal_vintage_sign_flips": int(signals["same_series_vintage_sign_changed"].fillna(False).sum()),
+                  "prediction_signal_mean_abs_vintage_revision_pp": float(signals["pit_minus_current_same_series_pp"].abs().mean()),
+                  "prediction_signal_max_abs_vintage_revision_pp": float(signals["pit_minus_current_same_series_pp"].abs().max()),
+                  "prediction_signal_methodology_sign_flips": int(signals["current_methodology_sign_changed_vs_new"].fillna(False).sum()),
+                  "prediction_signal_mean_abs_methodology_gap_pp": float(signals["current_methodology_gap_vs_new_pp"].abs().mean()),
+                  "prediction_signal_max_abs_methodology_gap_pp": float(signals["current_methodology_gap_vs_new_pp"].abs().max()),
                   "training_feature_rows": int(len(train)),
-                  "training_feature_sign_flips_vs_current_new_series": int(
-                      (np.sign(train["usd_logret_pit"]) != np.sign(train["usd_logret_current_new_series"])).sum()
-                  ),
-                  "training_feature_mean_abs_diff_pp": float(train["pit_minus_current_pp"].abs().mean()),
-                  "training_feature_max_abs_diff_pp": float(train["pit_minus_current_pp"].abs().max()),
-                  "note": "USD-only PIT panel. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
+                  "training_feature_vintage_sign_flips": int(train["same_series_vintage_sign_changed"].fillna(False).sum()),
+                  "training_feature_mean_abs_vintage_revision_pp": float(train["pit_minus_current_same_series_pp"].abs().mean()),
+                  "training_feature_max_abs_vintage_revision_pp": float(train["pit_minus_current_same_series_pp"].abs().max()),
+                  "old_method_training_rows": int(len(old_train)),
+                  "old_method_mean_abs_gap_vs_new_pp": float(old_train["current_methodology_gap_vs_new_pp"].abs().mean()),
+                  "old_method_max_abs_gap_vs_new_pp": float(old_train["current_methodology_gap_vs_new_pp"].abs().max()),
+                  "old_method_sign_flips_vs_new": int(old_train["current_methodology_sign_changed_vs_new"].fillna(False).sum()),
+                  "note": "USD-only PIT panel. Vintage revisions are compared within the same series. The separate methodology gap compares the old goods-only series with the current new goods-and-services series. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
               }
               (OUT / "audit_summary.json").write_text(json.dumps(comparison, indent=2), encoding="utf-8")
 
@@ -409,12 +427,17 @@ jobs:
                   f"- Targets: {comparison['strict_backtest_targets']}",
                   f"- Old-series targets: {comparison['old_series_targets']}",
                   f"- New-series targets: {comparison['new_series_targets']}",
-                  f"- Prediction-signal sign changes versus current new-series input: {comparison['prediction_signal_sign_flips_vs_current_new_series']}",
-                  f"- Mean absolute prediction-signal feature difference: {comparison['prediction_signal_mean_abs_diff_pp']:.6f} percentage points.",
-                  f"- Maximum absolute prediction-signal feature difference: {comparison['prediction_signal_max_abs_diff_pp']:.6f} percentage points.",
-                  f"- Historical training-feature sign changes versus current new-series input: {comparison['training_feature_sign_flips_vs_current_new_series']}",
-                  f"- Mean absolute training-feature difference: {comparison['training_feature_mean_abs_diff_pp']:.6f} percentage points.",
-                  f"- Maximum absolute training-feature difference: {comparison['training_feature_max_abs_diff_pp']:.6f} percentage points.",
+                  f"- Prediction-signal sign changes caused by vintage revisions (same series): {comparison['prediction_signal_vintage_sign_flips']}",
+                  f"- Mean absolute prediction-signal vintage revision: {comparison['prediction_signal_mean_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Maximum absolute prediction-signal vintage revision: {comparison['prediction_signal_max_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Prediction-signal sign changes caused by methodology gap: {comparison['prediction_signal_methodology_sign_flips']}",
+                  f"- Mean absolute methodology gap: {comparison['prediction_signal_mean_abs_methodology_gap_pp']:.6f} percentage points.",
+                  f"- Maximum absolute methodology gap: {comparison['prediction_signal_max_abs_methodology_gap_pp']:.6f} percentage points.",
+                  f"- Historical training-feature sign changes caused by vintage revisions: {comparison['training_feature_vintage_sign_flips']}",
+                  f"- Mean absolute training-feature vintage revision: {comparison['training_feature_mean_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Maximum absolute training-feature vintage revision: {comparison['training_feature_max_abs_vintage_revision_pp']:.6f} percentage points.",
+                  f"- Old-method training rows: {comparison['old_method_training_rows']}; methodology sign flips versus new series: {comparison['old_method_sign_flips_vs_new']}.",
+                  f"- Old-method mean/max absolute gap versus new series: {comparison['old_method_mean_abs_gap_vs_new_pp']:.6f} / {comparison['old_method_max_abs_gap_vs_new_pp']:.6f} percentage points."",
                   "",
                   "## Files",
                   "- TWEXBMTH_vintage_matrix.csv / TWEXBGSMTH_vintage_matrix.csv: full retrieved vintage matrices.",
@@ -426,7 +449,7 @@ jobs:
                   "",
                   "No strategy parameters or original research files were modified."
               ]
-              (OUT / "README.md").write_text("\\n".join(report) + "\\n", encoding="utf-8")
+              (OUT / "README.md").write_text("\n".join(report) + "\n", encoding="utf-8")
 
               manifest = {
                   "series": SERIES,
