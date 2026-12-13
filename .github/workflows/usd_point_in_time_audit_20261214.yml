@@ -326,16 +326,24 @@ jobs:
                       if pd.Timestamp(d) >= report_date
                   ]
                   first_nonmissing_date, first_nonmissing_value = None, np.nan
+                  first_exact_date, first_exact_value = None, np.nan
+                  closest_date, closest_value, closest_abs_diff = None, np.nan, np.nan
                   for candidate in after_dates:
                       candidate_col = f"{sid}_{candidate.replace('-', '')}"
                       candidate_value = (
                           matrices[sid].loc[obs, candidate_col]
                           if obs in matrices[sid].index else np.nan
                       )
-                      if pd.notna(candidate_value):
-                          first_nonmissing_date = candidate
-                          first_nonmissing_value = float(candidate_value)
-                          break
+                      if pd.isna(candidate_value):
+                          continue
+                      candidate_value = float(candidate_value)
+                      if first_nonmissing_date is None:
+                          first_nonmissing_date, first_nonmissing_value = candidate, candidate_value
+                      abs_diff = abs(candidate_value - g5_value)
+                      if closest_abs_diff is None or not np.isfinite(closest_abs_diff) or abs_diff < closest_abs_diff:
+                          closest_date, closest_value, closest_abs_diff = candidate, candidate_value, abs_diff
+                      if abs_diff <= 1e-8 and first_exact_date is None:
+                          first_exact_date, first_exact_value = candidate, candidate_value
 
                   cross.append({
                       "series_id": sid,
@@ -351,6 +359,15 @@ jobs:
                           float(first_nonmissing_value - g5_value)
                           if np.isfinite(first_nonmissing_value) else np.nan
                       ),
+                      "first_exact_match_sampled_on_or_after_release": first_exact_date,
+                      "alfred_value_first_exact_match_after_release": first_exact_value,
+                      "days_to_first_exact_match": (
+                          int((pd.Timestamp(first_exact_date) - report_date).days)
+                          if first_exact_date else np.nan
+                      ),
+                      "closest_sampled_snapshot_on_or_after_release": closest_date,
+                      "closest_sampled_alfred_value": closest_value,
+                      "closest_sampled_abs_difference": closest_abs_diff,
                       "sampled_days_after_release": (
                           int((pd.Timestamp(first_nonmissing_date) - report_date).days)
                           if first_nonmissing_date else np.nan
@@ -358,6 +375,10 @@ jobs:
                       "exact_match_first_sampled_after_release": (
                           bool(abs(first_nonmissing_value - g5_value) <= 1e-8)
                           if np.isfinite(first_nonmissing_value) else False
+                      ),
+                      "within_0_01_at_closest_sampled_snapshot": (
+                          bool(closest_abs_diff <= 0.01)
+                          if np.isfinite(closest_abs_diff) else False
                       ),
                   })
 
@@ -385,8 +406,9 @@ jobs:
 
               g5_cross = pd.DataFrame(cross)
               g5_cross.to_csv(OUT / "g5_vs_alfred_asof_crosscheck.csv", index=False)
-              g5_exact_after = int(g5_cross["exact_match_first_sampled_after_release"].sum())
+              g5_exact_after = int(g5_cross["first_exact_match_sampled_on_or_after_release"].notna().sum())
               g5_comparable_after = int(g5_cross["alfred_value_first_sampled_after_release"].notna().sum())
+              g5_close_after = int(g5_cross["within_0_01_at_closest_sampled_snapshot"].sum())
               # Construct the historical feature matrix using the vintage actually available at each
               # prior-close execution date. Use the old goods-only series until the first
               # new-method monthly G.5 publication on 2019-03-01; use the new broad series
@@ -494,6 +516,7 @@ jobs:
                   "old_method_sign_flips_vs_new": int(old_train["current_methodology_sign_changed_vs_new"].fillna(False).sum()),
                   "g5_release_crosschecks_with_first_sampled_after_release_value": g5_comparable_after,
                   "g5_release_crosschecks_exact_matches_first_sampled_after_release": g5_exact_after,
+                  "g5_release_crosschecks_with_closest_sampled_abs_gap_le_0_01": g5_close_after,
                   "note": "USD-only PIT panel. Vintage revisions are compared within the same series. The separate methodology gap compares the old goods-only series with the current new goods-and-services series. Official G.5 checks report both the release-date-side snapshot and the first sampled later snapshot containing the value; the latter does not establish the exact intraday FRED ingestion time. FX and yield-spread inputs remain on their existing data versions; this is not yet a full macro-data PIT backtest."
               }
               (OUT / "audit_summary.json").write_text(json.dumps(comparison, indent=2), encoding="utf-8")
