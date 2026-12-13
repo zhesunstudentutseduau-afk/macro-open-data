@@ -6,6 +6,7 @@ on:
       - pit-audit-usd-20261214
     paths:
       - .github/workflows/usd_point_in_time_audit_20261214.yml
+      - research/usd_pit_audit_20261214/audit_trigger.txt
 permissions:
   contents: write
 concurrency:
