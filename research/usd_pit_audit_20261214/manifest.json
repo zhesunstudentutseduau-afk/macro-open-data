@@ -7,7 +7,7 @@
   "end": "2026-11-01",
   "retrieval_method": "FRED API v1 fred/series/observations with output_type=2 and vintage_dates; ALFRED as-of snapshots at each prior-month CSI500 execution date, selected G.5 release dates, and the current snapshot",
   "official_crosscheck": "Federal Reserve G.5 historical releases",
-  "created_utc": "2026-12-13T21:51:58.749003+00:00",
+  "created_utc": "2026-12-13T21:53:40.339195+00:00",
   "files": {
     "README.md": {
       "bytes": 3203,
@@ -34,20 +34,20 @@
       "sha256": "99b8185901a73e817fa263e9d797110ca4ac287198093f2a229ee5e722b1b462"
     },
     "audit_summary.json": {
-      "bytes": 1603,
-      "sha256": "c9508e325e1d2fc69c5c9deedcb25a52d3d1df0171e68ed96ec05dc725a7dbb6"
+      "bytes": 1671,
+      "sha256": "f2edbe30054b190e4847027c15f5c7ac014c9bb866e868f207dcbf86fdf4a638"
     },
     "audit_trigger.txt": {
-      "bytes": 370,
-      "sha256": "95f527fb1928c31484a0278be2cc3f91630e684309114b222d58f59b3663d73d"
+      "bytes": 469,
+      "sha256": "f9312d5393716eb595a6240b98f91088093002b49b95b9762c7033e17d1ef02e"
     },
     "fred_current_vs_alfred_latest.csv": {
       "bytes": 289,
       "sha256": "d7008d139a505521fd9d60fad3f2ce64970ea148829667068aa8d1804f3b828f"
     },
     "g5_vs_alfred_asof_crosscheck.csv": {
-      "bytes": 965,
-      "sha256": "4935d502c9eabb599a85171dd80b1accbaab4662125ca28eed4eef03484dae21"
+      "bytes": 1541,
+      "sha256": "421544c0e0c073a0d7f42c00470f9ec854db082b8b250dd7e3d287a65fdd8523"
     },
     "official_g5_release_crosschecks.csv": {
       "bytes": 502,
@@ -55,7 +55,7 @@
     },
     "pit_usd_historical_feature_panel.csv": {
       "bytes": 3948815,
-      "sha256": "6c2d00177ae2c6d11af133295872e3ee85f7ecc079297ace898a7b700768ad3d"
+      "sha256": "3fb049c56f506956eecdccd6104809801e62d858cd1ac82d287bb9d50e8973db"
     },
     "pit_usd_monthly_vintage_coverage.csv": {
       "bytes": 8008,
@@ -63,7 +63,7 @@
     },
     "pit_usd_prediction_signal_comparison.csv": {
       "bytes": 22934,
-      "sha256": "f5b2f8f551bb176c3335ed80bf36a5f89e30ea9c4fe3867200a354de74c16fe6"
+      "sha256": "ac7a36412030ce1e3695fcfab3f18ae777e39a87b5e5d4003022983cd9668a64"
     }
   }
 }
