@@ -437,7 +437,7 @@ jobs:
                   f"- Mean absolute training-feature vintage revision: {comparison['training_feature_mean_abs_vintage_revision_pp']:.6f} percentage points.",
                   f"- Maximum absolute training-feature vintage revision: {comparison['training_feature_max_abs_vintage_revision_pp']:.6f} percentage points.",
                   f"- Old-method training rows: {comparison['old_method_training_rows']}; methodology sign flips versus new series: {comparison['old_method_sign_flips_vs_new']}.",
-                  f"- Old-method mean/max absolute gap versus new series: {comparison['old_method_mean_abs_gap_vs_new_pp']:.6f} / {comparison['old_method_max_abs_gap_vs_new_pp']:.6f} percentage points."",
+                  f"- Old-method mean/max absolute gap versus new series: {comparison['old_method_mean_abs_gap_vs_new_pp']:.6f} / {comparison['old_method_max_abs_gap_vs_new_pp']:.6f} percentage points.",
                   "",
                   "## Files",
                   "- TWEXBMTH_vintage_matrix.csv / TWEXBGSMTH_vintage_matrix.csv: full retrieved vintage matrices.",
@@ -472,6 +472,7 @@ jobs:
           if __name__ == "__main__":
               main()
           PYTHON_SCRIPT
+          python -m py_compile run_usd_pit_audit.py
           python run_usd_pit_audit.py
       - name: Upload USD PIT audit
         if: always()
