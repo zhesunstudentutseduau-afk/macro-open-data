@@ -25,7 +25,7 @@ jobs:
           python-version: '3.12'
       - name: Install audit dependencies
         run: pip install pandas numpy requests beautifulsoup4
-      - name: Retrieve ALFRED snapshots through the FRED API and construct as-of feature panel
+      - name: Retrieve ALFRED snapshots and current observations through the FRED API
         run: |
           mkdir -p research/usd_pit_audit_20261214
           cat > run_usd_pit_audit.py <<'PYTHON_SCRIPT'
@@ -124,17 +124,55 @@ jobs:
               print(f"{series_id}: downloaded {len(vintage_dates)} ALFRED as-of snapshots via FRED API")
               return frame
 
-          def fetch_fred_current(series_id):
-              text = get_text(
-                  "https://fred.stlouisfed.org/graph/fredgraph.csv",
-                  params={"id": series_id, "cosd": START, "coed": END},
-                  delay=1.2
+          def fetch_fred_current(series_id, api_key, realtime_date):
+              params = {
+                  "series_id": series_id,
+                  "api_key": api_key,
+                  "file_type": "json",
+                  "observation_start": START,
+                  "observation_end": END,
+                  "realtime_start": realtime_date,
+                  "realtime_end": realtime_date,
+                  "limit": 100000,
+              }
+              url = "https://api.stlouisfed.org/fred/series/observations"
+              try:
+                  response = SESSION.get(url, params=params, timeout=(20, 120))
+                  response.raise_for_status()
+                  payload = response.json()
+              except requests.RequestException as exc:
+                  status = getattr(getattr(exc, "response", None), "status_code", None)
+                  raise RuntimeError(
+                      f"FRED current-data API request failed for {series_id} "
+                      f"(HTTP {status if status is not None else 'connection error'}); "
+                      "request URL redacted. Check FRED API availability."
+                  ) from None
+              except ValueError:
+                  raise RuntimeError(f"{series_id}: FRED current-data API returned invalid JSON") from None
+
+              if "observations" not in payload:
+                  code = payload.get("error_code", "unknown")
+                  raise RuntimeError(
+                      f"{series_id}: FRED current-data API returned an error response "
+                      f"(code {code}); response details omitted to protect credentials."
+                  )
+              frame = pd.DataFrame(payload["observations"])
+              if frame.empty or not {"date", "value"}.issubset(frame.columns):
+                  raise RuntimeError(
+                      f"{series_id}: FRED current-data API returned an unexpected observations schema"
+                  )
+              idx = pd.PeriodIndex(pd.to_datetime(frame["date"]).dt.strftime("%Y-%m"), freq="M")
+              if idx.duplicated().any():
+                  raise RuntimeError(f"{series_id}: duplicate monthly observations in current FRED API response")
+              values = pd.Series(
+                  pd.to_numeric(frame["value"], errors="coerce").to_numpy(),
+                  index=idx,
+                  name=series_id
               )
-              frame = pd.read_csv(io.StringIO(text))
-              if frame.columns[0] != "observation_date" or series_id not in frame.columns:
-                  raise RuntimeError(f"{series_id}: unexpected FRED current CSV header {frame.columns.tolist()}")
-              idx = pd.PeriodIndex(pd.to_datetime(frame["observation_date"]).dt.strftime("%Y-%m"), freq="M")
-              values = pd.Series(pd.to_numeric(frame[series_id], errors="coerce").to_numpy(), index=idx, name=series_id)
+              print(
+                  f"{series_id}: downloaded {len(values)} current observations through FRED API "
+                  f"for real-time date {realtime_date}"
+              )
               return values
 
           def summarize_snapshots(series_id, matrix):
@@ -231,7 +269,7 @@ jobs:
                   matrices[sid] = matrix
                   snapshot_tables.append(summarize_snapshots(sid, matrix))
 
-                  current = fetch_fred_current(sid)
+                  current = fetch_fred_current(sid, api_key, current_snapshot_date)
                   current_series[sid] = current
                   current_col = f"{sid}_{current_snapshot_date.replace('-', '')}"
                   if current_col not in matrix.columns:
