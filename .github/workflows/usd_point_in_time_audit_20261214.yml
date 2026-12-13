@@ -16,6 +16,8 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -23,11 +25,11 @@ jobs:
           python-version: '3.12'
       - name: Install audit dependencies
         run: pip install pandas numpy requests beautifulsoup4
-      - name: Retrieve ALFRED vintages and construct as-of feature panel
+      - name: Retrieve ALFRED snapshots through the FRED API and construct as-of feature panel
         run: |
           mkdir -p research/usd_pit_audit_20261214
           cat > run_usd_pit_audit.py <<'PYTHON_SCRIPT'
-          import io, re, json, time, hashlib
+          import io, re, os, json, time, hashlib, zipfile
           from pathlib import Path
           import requests
           import numpy as np
@@ -64,44 +66,63 @@ jobs:
               for i in range(0, len(values), n):
                   yield values[i:i+n]
 
-          def fetch_vintage_matrix(series_id, vintage_dates):
-              frames = []
-              for batch_no, batch in enumerate(chunks(vintage_dates, 10), start=1):
-                  params = {
-                      "id": ",".join([series_id] * len(batch)),
-                      "vintage_date": ",".join(batch),
-                      "cosd": START,
-                      "coed": END,
-                  }
-                  csv_text = get_text(
-                      "https://alfred.stlouisfed.org/graph/alfredgraph.csv",
-                      params=params,
-                      delay=2.1
+          def fetch_vintage_matrix(series_id, vintage_dates, api_key):
+              if not vintage_dates or len(vintage_dates) > 1000:
+                  raise RuntimeError(f"{series_id}: invalid vintage-date count {len(vintage_dates)}")
+              params = {
+                  "series_id": series_id,
+                  "api_key": api_key,
+                  "file_type": "csv",
+                  "output_type": 2,
+                  "vintage_dates": ",".join(vintage_dates),
+                  "observation_start": START,
+                  "observation_end": END,
+                  "limit": 100000,
+              }
+              url = "https://api.stlouisfed.org/fred/series/observations"
+              try:
+                  response = SESSION.get(url, params=params, timeout=(20, 120))
+                  response.raise_for_status()
+              except requests.RequestException as exc:
+                  status = getattr(getattr(exc, "response", None), "status_code", None)
+                  raise RuntimeError(
+                      f"FRED API vintage request failed for {series_id} "
+                      f"(HTTP {status if status is not None else 'connection error'}); "
+                      "request URL redacted. Check the FRED_API_KEY repository secret."
+                  ) from None
+              try:
+                  with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                      csv_names = [name for name in archive.namelist() if name.lower().endswith(".csv")]
+                      if len(csv_names) != 1:
+                          raise RuntimeError(f"{series_id}: expected one CSV in FRED API ZIP, found {csv_names}")
+                      frame = pd.read_csv(archive.open(csv_names[0]))
+              except zipfile.BadZipFile:
+                  raise RuntimeError(
+                      f"{series_id}: FRED API did not return a ZIP CSV (HTTP {response.status_code}); "
+                      f"response excerpt: {response.text[:500]}"
+                  ) from None
+              expected = [f"{series_id}_{d.replace('-', '')}" for d in vintage_dates]
+              if not len(frame.columns) or frame.columns[0] != "observation_date":
+                  raise RuntimeError(
+                      f"{series_id}: unexpected first column {frame.columns.tolist()[:3]}"
                   )
-                  frame = pd.read_csv(io.StringIO(csv_text))
-                  expected = [f"{series_id}_{d.replace('-', '')}" for d in batch]
-                  if not len(frame.columns) or frame.columns[0] != "observation_date":
-                      raise RuntimeError(
-                          f"{series_id} batch {batch_no}: unexpected first column {frame.columns.tolist()[:3]}"
-                      )
-                  if frame.columns[1:].tolist() != expected:
-                      raise RuntimeError(
-                          f"{series_id} batch {batch_no}: ALFRED header mismatch. "
-                          f"Expected {expected}; got {frame.columns[1:].tolist()}. "
-                          "Refusing to map vintages by position."
-                      )
-                  idx = pd.PeriodIndex(pd.to_datetime(frame["observation_date"]).dt.strftime("%Y-%m"), freq="M")
-                  frame = frame.drop(columns=["observation_date"])
-                  frame.index = idx
-                  frame.index.name = "observation_month"
-                  frame = frame.apply(pd.to_numeric, errors="coerce")
-                  frames.append(frame)
-                  print(f"{series_id}: downloaded vintage batch {batch_no}, {len(batch)} vintages")
-              matrix = pd.concat(frames, axis=1).sort_index()
-              if matrix.columns.duplicated().any():
-                  raise RuntimeError(f"{series_id}: duplicate vintage columns")
-              matrix.to_csv(OUT / f"{series_id}_asof_snapshot_matrix.csv")
-              return matrix
+              if frame.columns[1:].tolist() != expected:
+                  raise RuntimeError(
+                      f"{series_id}: FRED API/ALFRED header mismatch. "
+                      f"Expected {expected[:4]} ... ({len(expected)} columns); "
+                      f"got {frame.columns[1:5].tolist()} ... ({len(frame.columns)-1} columns). "
+                      "Refusing to map snapshots by position."
+                  )
+              idx = pd.PeriodIndex(pd.to_datetime(frame["observation_date"]).dt.strftime("%Y-%m"), freq="M")
+              frame = frame.drop(columns=["observation_date"])
+              frame.index = idx
+              frame.index.name = "observation_month"
+              frame = frame.apply(pd.to_numeric, errors="coerce")
+              if frame.columns.duplicated().any():
+                  raise RuntimeError(f"{series_id}: duplicate as-of snapshot columns")
+              frame.to_csv(OUT / f"{series_id}_asof_snapshot_matrix.csv")
+              print(f"{series_id}: downloaded {len(vintage_dates)} ALFRED as-of snapshots via FRED API")
+              return frame
 
           def fetch_fred_current(series_id):
               text = get_text(
@@ -166,6 +187,13 @@ jobs:
               }
 
           def main():
+              api_key = os.environ.get("FRED_API_KEY", "").strip()
+              if not re.fullmatch(r"[a-z0-9]{32}", api_key):
+                  raise RuntimeError(
+                      "FRED_API_KEY is missing or malformed. Register a FRED API key and add it "
+                      "as a GitHub Actions repository secret named FRED_API_KEY. Never commit or "
+                      "paste the key into chat."
+                  )
               daily_path = ROOT / "raw" / "csi500_sina.csv"
               expanded_path = ROOT / "expanded_input.csv"
               if not daily_path.exists() or not expanded_path.exists():
@@ -199,7 +227,7 @@ jobs:
               current_checks = []
               for sid in SERIES:
                   dates = vintage_dates[sid]
-                  matrix = fetch_vintage_matrix(sid, dates)
+                  matrix = fetch_vintage_matrix(sid, dates, api_key)
                   matrices[sid] = matrix
                   snapshot_tables.append(summarize_snapshots(sid, matrix))
 
@@ -403,6 +431,7 @@ jobs:
                   "",
                   "## Important limitation",
                   "- The strict target sample starts in April 2014; its first decision-date snapshot is 2014-03-31. The 2007-2014 segment remains outside the strict PIT comparison.",
+                  "- FRED_API_KEY is required as a GitHub Actions repository secret; it is never committed to the repository or printed in logs.",
                   "- The Fed methodology change took effect on 2019-02-04, but this monthly strategy switches to the new monthly series only after its first G.5 monthly publication on 2019-03-01. The snapshots are requested directly for each execution date; this is not a complete daily archive of every intervening data revision.",
                   "- This is a USD-only PIT reconstruction. FX and yield-spread inputs have not yet been converted to historical vintages.",
                   "",
@@ -438,7 +467,7 @@ jobs:
                   "series": SERIES,
                   "start": START,
                   "end": END,
-                  "retrieval_method": "ALFRED public alfredgraph.csv endpoint; arbitrary as-of snapshots at each prior-month CSI500 execution date, selected G.5 release dates, and the current snapshot",
+                  "retrieval_method": "FRED API v1 fred/series/observations with output_type=2 and vintage_dates; ALFRED as-of snapshots at each prior-month CSI500 execution date, selected G.5 release dates, and the current snapshot",
                   "official_crosscheck": "Federal Reserve G.5 historical releases",
                   "created_utc": pd.Timestamp.utcnow().isoformat(),
                   "files": {}
