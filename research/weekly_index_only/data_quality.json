@@ -17,20 +17,20 @@
   "tplus_h_convention": "factor week t -> index week t+h opening-to-next-week opening SINGLE-period return, NOT h-week compounded cumulative",
   "n_weeks_macro_V1": 546,
   "n_weeks_macro_B": 546,
-  "n_index_weekly_anchors": 541,
-  "n_complete_weekly_index_returns": 540,
+  "n_index_weekly_anchors": 542,
+  "n_complete_weekly_index_returns": 541,
   "date_ranges": {
     "idx": [
       "2016-01-04",
-      "2026-12-16"
+      "2026-12-23"
     ],
     "fx": [
       "2016-01-01",
-      "2026-12-11"
+      "2026-12-18"
     ],
     "dollar": [
       "2016-01-01",
-      "2026-12-11"
+      "2026-12-18"
     ]
   },
   "warning": [
@@ -41,5 +41,5 @@
     "Historical real-time release of all factor observations is not fully checked",
     "Holiday-week gaps cause periods longer than 7 days; 52-week annualization approximates elapsed time"
   ],
-  "last_bond_date": "2026-12-16"
+  "last_bond_date": "2026-12-23"
 }

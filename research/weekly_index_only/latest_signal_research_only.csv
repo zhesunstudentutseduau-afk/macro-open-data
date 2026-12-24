@@ -1,9 +1,9 @@
 ﻿asof_utc,model,horizon_weeks,signal_week,target_week_end,target_thursday_estimate,predicted_index_return_pct,suggested_weight,train_n,status
-2026-12-17T06:58:59.499021+00:00,V1,1,2026-12-11,2026-12-18,2026-12-17,0.06311181941689613,1,514,backfilled research signal; not historical registered forecast
-2026-12-17T06:58:59.676196+00:00,V1,2,2026-12-11,2026-12-25,2026-12-24,0.1266990171941529,1,513,backfilled research signal; not historical registered forecast
-2026-12-17T06:58:59.853916+00:00,V1,4,2026-12-11,2027-01-08,2027-01-07,-0.12011383903965771,0,511,backfilled research signal; not historical registered forecast
-2026-12-17T06:59:00.031739+00:00,V1,8,2026-12-11,,2027-02-04,0.21221461290288748,1,508,backfilled research signal; not historical registered forecast
-2026-12-17T06:59:00.210253+00:00,B,1,2026-12-11,2026-12-18,2026-12-17,0.0004690278847085732,1,514,backfilled research signal; not historical registered forecast
-2026-12-17T06:59:00.388485+00:00,B,2,2026-12-11,2026-12-25,2026-12-24,0.12144285790814538,1,513,backfilled research signal; not historical registered forecast
-2026-12-17T06:59:00.566832+00:00,B,4,2026-12-11,2027-01-08,2027-01-07,-0.03842481980075468,0,511,backfilled research signal; not historical registered forecast
-2026-12-17T06:59:00.743731+00:00,B,8,2026-12-11,,2027-02-04,0.20524466566928537,1,508,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:23.785317+00:00,V1,1,2026-12-11,2026-12-18,2026-12-17,0.06311181941689646,1,514,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:23.902395+00:00,V1,2,2026-12-11,2026-12-25,2026-12-24,0.12669901719415294,1,513,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:24.018510+00:00,V1,4,2026-12-11,2027-01-08,2027-01-07,-0.1201138390396579,0,511,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:24.135063+00:00,V1,8,2026-12-11,,2027-02-04,0.21221461290288732,1,508,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:24.251742+00:00,B,1,2026-12-11,2026-12-18,2026-12-17,0.0004690278847084195,1,514,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:24.368800+00:00,B,2,2026-12-11,2026-12-25,2026-12-24,0.12144285790814541,1,513,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:24.485082+00:00,B,4,2026-12-11,2027-01-08,2027-01-07,-0.038424819800754566,0,511,backfilled research signal; not historical registered forecast
+2026-12-24T07:12:24.600560+00:00,B,8,2026-12-11,,2027-02-04,0.20524466566928518,1,508,backfilled research signal; not historical registered forecast
