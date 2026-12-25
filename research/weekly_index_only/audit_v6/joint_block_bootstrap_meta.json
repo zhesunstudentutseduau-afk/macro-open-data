@@ -1,9 +1,9 @@
 {
-  "n": 229,
+  "n": 230,
   "block_length": 8,
   "replications": 1500,
   "seed": 20261031,
-  "observed_max_HAC_t": 1.7344287079790879,
-  "joint_positive_excess_maxT_p": 0.19920053297801465,
+  "observed_max_HAC_t": 1.7285746636754935,
+  "joint_positive_excess_maxT_p": 0.19453697534976683,
   "caveat": "conditional on one common selected 7-day interval sample, hindsight-selected models; historical data vintages not audited; not a tradable result"
 }
